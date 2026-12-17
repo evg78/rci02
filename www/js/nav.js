@@ -42,7 +42,7 @@
       }).join('') + '</div>' + (edit ? '<div class="small muted" style="margin-top:8px">📌 — в нижнем меню (по порядку нажатия). Остальные — здесь, в «☰ Ещё».</div><div class="row" style="margin-top:8px"><button id="nav-def" class="small">По умолчанию</button></div>' : '');
     var box = RC.modal('<div class="navsheet">' + h + '</div>');
     var input = box.querySelector('#nav-filter');
-    var aliases = {errs:'авария ошибка код', sig:'плата датчик вход выход led', mach:'электрика симулятор двигатель', tg:'ремонт случай неисправность', base:'ремонт заметки решения', where:'компонент шкаф расположение', circ:'провод трассировка цепь', docs:'pdf документ схема', rec:'ocr камера распознавание', ph:'фотография оборудование'};
+    var aliases = {home:'главная старт поиск код', quiz:'тест обучение экзамен учеба проверка знаний', errs:'авария ошибка код', sig:'плата датчик вход выход led', mach:'электрика симулятор двигатель', tg:'ремонт случай неисправность', base:'ремонт заметки решения', where:'компонент шкаф расположение', circ:'провод трассировка цепь', docs:'pdf документ схема', rec:'ocr камера распознавание', ph:'фотография оборудование'};
     function applyFilter() {
       var q = filter.toLowerCase().trim();
       [].forEach.call(box.querySelectorAll('[data-nt]'), function (b) {

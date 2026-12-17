@@ -17,6 +17,7 @@
       RC.initViewer();
       var tab = S.settings.tab && RC.tabs[S.settings.tab] ? S.settings.tab : 'docs';
       if (!S.docs.length) tab = 'docs';
+      if (S.settings.homeStart && RC.tabs.home) tab = 'home'; // 1.66.0: «Главная» при запуске — по желанию
       RC.go(tab);
       if (RC.folders().some(function (f) { return f.auto; })) RC.syncAll(false);
       if (RC.onShared) setTimeout(RC.onShared, 400); // приложение запущено через «Отправить»/меню выделения
