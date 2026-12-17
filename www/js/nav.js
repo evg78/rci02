@@ -5,11 +5,12 @@
   var RC = g.RC, S = RC.S;
   var N = RC.Nav = {};
   var filter = '';
-  var DEF = ['docs', 'chat', 'search', 'tg', 'base'], MAXP = 6, edit = false;
+  var DEF = ['home', 'docs', 'search', 'errs', 'chat'], MAXP = 6, edit = false;
   function all() { return [].map.call(document.querySelectorAll('#tabs button[data-tab]'), function (b) { return { id: b.getAttribute('data-tab'), icon: b.querySelector('span').textContent, name: b.textContent.replace(b.querySelector('span').textContent, '').trim(), el: b }; }); }
   function pins() {
     var p = S.settings && Array.isArray(S.settings.navPins) ? S.settings.navPins : DEF, ids = all().map(function (x) { return x.id; });
     p = p.filter(function (x, i) { return ids.indexOf(x) >= 0 && p.indexOf(x) === i; });
+    if (p.indexOf('home') < 0) p.unshift('home');
     return p.length ? p.slice(0, MAXP) : DEF;
   }
   N.pins = pins;
@@ -59,6 +60,7 @@
       if (!t) return; id = t.getAttribute('data-nt');
       if (edit) {
         var p2 = pins().slice(), k = p2.indexOf(id);
+        if (id === 'home') { RC.toast('Главная закреплена постоянно'); return; }
         if (k >= 0) { if (p2.length > 1) p2.splice(k, 1); } else { if (p2.length >= MAXP) { RC.toast('Не больше ' + MAXP + ' — сначала открепите другой', 2500); return; } p2.push(id); }
         S.settings.navPins = p2; RC.saveSettings(); N.update(); RC.closeModal(); render(); return;
       }

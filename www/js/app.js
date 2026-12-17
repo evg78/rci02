@@ -15,8 +15,7 @@
       return RC.DocAdd ? RC.DocAdd.purge().then(function (n) { if (n) setTimeout(function () { RC.toast('⏳ Удалены временные документы прошлого сеанса: ' + n, 3500); }, 800); }, function () { }) : null;
     }).then(function () {
       RC.initViewer();
-      var tab = S.settings.tab && RC.tabs[S.settings.tab] ? S.settings.tab : 'docs';
-      if (!S.docs.length) tab = 'docs';
+      var tab = 'home';
       RC.go(tab);
       if (RC.folders().some(function (f) { return f.auto; })) RC.syncAll(false);
       if (RC.onShared) setTimeout(RC.onShared, 400); // приложение запущено через «Отправить»/меню выделения

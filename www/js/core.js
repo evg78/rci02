@@ -7,7 +7,7 @@
   var DEFAULTS = {
     provider: 'gemini', model: { gemini: '', openai: '', claude: '' }, models: { gemini: [], openai: [], claude: [] },
     viewer: 'builtin', extPkg: 'com.flyersoft.moonreaderp', maxPages: 8, maxChars: 60000,
-    useImages: false, planner: true, consent: false, activeDoc: null, tab: 'docs', folder: null, scope: [], scopeMode: null, prompts: {}, consentBy: {}, convId: null, orFree: false, fallback: { on: false, list: [] }, bgWork: true, bgNotify: true, autoResume: true, resumeLog: null, claudeCite: true, claudeAuto: true, agent: false, customBase: '', profiles: [], defaultProfile: 'rci02', glossary: [], prices: {}, priceCur: '$', limits: { day: 0, month: 0 }, verifyOn: true, machines: [], machine: null, templates: [], machineAll: false, machineAllConvs: false, annHide: false, mtrack: null
+    useImages: false, planner: true, consent: false, activeDoc: null, tab: 'home', folder: null, scope: [], scopeMode: null, prompts: {}, consentBy: {}, convId: null, orFree: false, fallback: { on: false, list: [] }, bgWork: true, bgNotify: true, autoResume: true, resumeLog: null, claudeCite: true, claudeAuto: true, agent: false, customBase: '', profiles: [], defaultProfile: 'rci02', glossary: [], prices: {}, priceCur: '$', limits: { day: 0, month: 0 }, verifyOn: true, machines: [], machine: null, templates: [], machineAll: false, machineAllConvs: false, annHide: false, mtrack: null
   };
   var S = RC.S = { settings: JSON.parse(JSON.stringify(DEFAULTS)), docs: [], searchers: {}, indexing: {}, tab: 'docs', msgs: {}, syncing: null };
   RC.$ = $;
@@ -374,7 +374,7 @@
 
   /* ---------- Вкладки ---------- */
   RC.tabs = {};
-  var TITLES = { docs: 'Документы', chat: 'Чат с ИИ', search: 'Поиск', bm: 'Закладки документа', fav: 'Избранное', set: 'Настройки', cat: 'Каталог компонентов', trace: 'Трассировка', diag: 'Журнал диагностики', codes: 'Коды и разделы', cmp: 'Сравнение ревизий', cab: 'Фото шкафа', errs: 'Коды ошибок', weaver: 'Ткач', where: 'Где что', map: 'Карта станка', circ: 'Проследить цепь', sig: 'Сигналы: платы и датчики', rec: 'Распознать по фото', learn: 'Изучение документов папок', sym: 'Обозначения', mach: 'Станок — как работает', tg: 'Случаи из канала', base: 'База решений', net: 'В сети: Van de Wiele', ph: 'Фото оборудования' };
+  var TITLES = { home: 'RCi02 Assistant PRO', quiz: 'Тренажёр', docs: 'Документы', chat: 'Чат с ИИ', search: 'Поиск', bm: 'Закладки документа', fav: 'Избранное', set: 'Настройки', cat: 'Каталог компонентов', trace: 'Трассировка', diag: 'Журнал диагностики', codes: 'Коды и разделы', cmp: 'Сравнение ревизий', cab: 'Фото шкафа', errs: 'Коды ошибок', weaver: 'Ткач', where: 'Где что', map: 'Карта станка', circ: 'Проследить цепь', sig: 'Сигналы: платы и датчики', rec: 'Распознать по фото', learn: 'Изучение документов папок', sym: 'Обозначения', mach: 'Станок — как работает', tg: 'Случаи из канала', base: 'База решений', net: 'В сети: Van de Wiele', ph: 'Фото оборудования' };
   var SUBTAB = { cat: 'search', trace: 'search', diag: 'search', codes: 'search', cmp: 'search', cab: 'search' }; // подэкраны подсвечивают вкладку «Поиск» и не запоминаются как стартовые
   RC.go = function (tab, keepScroll) {
     var view = $('#view'), top = view.scrollTop;
@@ -535,7 +535,7 @@
     if (S.tab === 'sig' && RC.Sig && (RC.Sig.state.u != null || RC.Sig.state.nat)) return RC.Sig.back();
     if (RC.Viewer.back()) return true;
     if (SUBTAB[S.tab]) { if (S.tab === 'diag' && S.diagCur) { S.diagCur = null; RC.go('diag'); return true; } RC.go('search'); return true; }
-    if (S.tab !== 'docs') { RC.go('docs'); return true; }
+    if (S.tab !== 'home') { RC.go('home'); return true; }
     return false;
   };
 })(window);
