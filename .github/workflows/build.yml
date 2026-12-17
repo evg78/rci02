@@ -1,0 +1,35 @@
+name: Сборка APK (вручную)
+on:
+  workflow_dispatch:
+    inputs:
+      code: { description: 'versionCode', required: true }
+      name: { description: 'versionName (6 символов, напр. 1.65.0)', required: true }
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Инструменты сборки
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsmali-java
+          command -v smali || { printf '#!/bin/sh\nexec java -cp "/usr/share/java/*" org.jf.smali.Main "$@"\n' | sudo tee /usr/local/bin/smali; sudo chmod +x /usr/local/bin/smali; }
+          yes | sdkmanager 'build-tools;35.0.0' >/dev/null
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+      - name: Сборка и подпись (ключ — из секретов репозитория KEYSTORE_B64 и RCI_KEYSTORE_PASSWORD)
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          RCI_KEYSTORE_PASSWORD: ${{ secrets.RCI_KEYSTORE_PASSWORD }}
+        run: |
+          set -eu
+          test -n "$KEYSTORE_B64" && test -n "$RCI_KEYSTORE_PASSWORD"
+          mkdir -p keystore && printf '%s' "$KEYSTORE_B64" | base64 -d > keystore/assistant2.jks && chmod 600 keystore/assistant2.jks
+          python3 tools/build.py "${{ inputs.code }}" "${{ inputs.name }}"
+          apksigner verify build/RCi02-Assistant.apk
+          rm -f keystore/assistant2.jks
+      - uses: actions/upload-artifact@v4
+        with: { name: 'RCi02-Assistant-${{ inputs.name }}', path: build/RCi02-Assistant.apk }
