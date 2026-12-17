@@ -1,0 +1,35 @@
+// 1.54.0: «🌐 В сети» — сведения из интернета по станкам Van de Wiele, на русском, со ссылками; раздел «Видео» удалён
+const {chromium}=require('/opt/node22/lib/node_modules/playwright');
+const {serve}=require('./harness');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let fails=0; const ok=(c,m)=>{ console.log((c?'  ok  ':'  FAIL ')+m); if(!c) fails++; };
+(async()=>{
+  const srv=await serve(); const br=await chromium.launch({args:['--no-sandbox']});
+  const page=await (await br.newContext({viewport:{width:400,height:850}})).newPage();
+  const errs=[]; page.on('pageerror',e=>errs.push(e.message));
+  await page.goto(`http://127.0.0.1:${srv.address().port}/`); await sleep(900);
+  let r=await page.evaluate(()=>{ const D=RC.NETDATA; return {n:D.e.length, src:D.e.every(e=>e.s.length&&e.s.every(k=>/^(https:\/\/|app:(photo|doc:.+)$)/.test(D.src[k].u))), ru:D.e.every(e=>/[а-я]/i.test(e.t)&&/[а-я]/i.test(e.b)), vid:!!document.querySelector('#tabs [data-tab=vid]')||!!RC.Videos||!!RC.YTV, tab:!!document.querySelector('#tabs [data-tab=net]'), tool:RC.Agent.TOOLS.some(t=>t.name==='web_notes')&&!RC.Agent.TOOLS.some(t=>t.name==='video_tips')}; });
+  ok(r.n>=15&&r.src,'1) '+r.n+' записей, у каждой ссылки на источник');
+  ok(r.ru,'2) всё на русском');
+  ok(!r.vid&&r.tab,'3) раздел «Видео» удалён, «🌐 В сети» в меню');
+  ok(r.tool,'4) ИИ-агент: инструмент web_notes вместо video_tips');
+  await page.evaluate(()=>RC.go('net')); await sleep(300);
+  r=await page.evaluate(()=>({t:document.getElementById('title').textContent, n:document.querySelectorAll('.net').length, secs:[...document.querySelectorAll('[data-ns]')].length}));
+  ok(r.t==='В сети: Van de Wiele'&&r.n>=15&&r.secs===5,'5) экран: '+r.n+' карточек, 4 раздела + «Все»');
+  await page.fill('#nt-q','OC1'); await page.click('#nt-go'); await sleep(300);
+  r=await page.evaluate(()=>[...document.querySelectorAll('.net')].map(c=>c.getAttribute('data-n')));
+  ok(r[0]==='c-lenze9300-err','6) поиск «OC1» → коды ошибок Lenze 9300');
+  await page.locator('.net b').first().click(); await sleep(300);
+  r=await page.evaluate(()=>{ const c=document.querySelector('.net'); return {t:c.innerText, tr:c.querySelectorAll('.net-t tr').length, src:[...c.querySelectorAll('[data-u]')].map(a=>a.getAttribute('data-u'))}; });
+  ok(/КЗ в кабеле двигателя/.test(r.t)&&r.tr>20&&/Источники/.test(r.t)&&r.src[0].indexOf('lenze')>0,'7) карточка раскрывается: таблица кодов ('+(r.tr-1)+'), источник');
+  r=await page.evaluate(()=>{ let u=''; RC.native.openUrl=x=>{u=x;return true;}; document.querySelector('.net [data-u]').click(); return u; });
+  ok(/^https:\/\/www\.pcssupply\.com/.test(r),'8) ссылка на источник открывается в браузере');
+  r=await page.evaluate(()=>{ const N=RC.Net.state; N.q=''; N.m='rci02'; N.sec=''; RC.go('net',true); return [...document.querySelectorAll('.net')].map(c=>c.getAttribute('data-n')); });
+  ok(r.indexOf('m-rci02')>=0&&r.indexOf('m-crt')<0&&r.indexOf('vdw-uz')>=0,'9) фильтр по станку RCi02 (общие записи остаются)');
+  r=await page.evaluate(()=>{ RC.Net.state.m=''; return [RC.Net.kb('Самарканд запчасти'), RC.Net.kb('светодиод e двойная вспышка X20')]; });
+  ok(/Самарканд/.test(r[0])&&/kun\.uz/.test(r[0])&&/X20/.test(r[1]),'10) поиск для ИИ: центр в Самарканде (Kun.uz), светодиоды X20');
+  r=await page.evaluate(()=>{ const d=RC.Net.doc(RC.NETDATA.e.slice(0,3)); return d.items.length+' '+/https:\/\//.test(d.items[0].text); });
+  ok(r==='3 true','11) экспорт со ссылками');
+  ok(!errs.length,'12) без ошибок JS '+errs.join('; '));
+  await br.close(); srv.close(); console.log(fails?fails+' FAILS':'ALL OK'); process.exit(fails?1:0);
+})();

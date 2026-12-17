@@ -1,0 +1,31 @@
+// 1.61.0: поиск — после просмотра список найденного остаётся, стрелки «Ответ», пометка просмотренных, свайп к следующему ответу
+let fails=0; const ok=(c,m)=>{ console.log((c?'  ok  ':'  FAIL ')+m); if(!c) fails++; };
+const {chromium}=require('/opt/node22/lib/node_modules/playwright');
+const {serve}=require('./harness');const fs=require('fs');const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const PDF='/mnt/user-data/uploads/0bb2796b-45____-_CRX82.pdf';
+if(!fs.existsSync(PDF)){console.log('нет PDF CRX82 — тест пропущен');console.log('ALL OK');process.exit(0);}
+(async()=>{const srv=await serve();const br=await chromium.launch({args:['--no-sandbox']});
+const ctx=await br.newContext({viewport:{width:412,height:860},hasTouch:true});const page=await ctx.newPage();
+const errs=[];page.on('pageerror',e=>errs.push(e.message));
+await page.route('**/fx/crx.pdf',r=>r.fulfill({body:fs.readFileSync(PDF),contentType:'application/pdf'}));
+await page.goto(`http://127.0.0.1:${srv.address().port}/`);await sleep(900);
+await page.evaluate(async()=>{RC.Pdf.load=id=>pdfjsLib.getDocument('/fx/crx.pdf').promise;RC.native.docExists=()=>true;
+const d={id:'crx',name:'4,5 ст - CRX82',file:'x.pdf',status:'none',kind:'pdf',ext:'pdf',pages:0,size:1};RC.S.docs.push(d);await RC.saveDoc(d);
+await RC.indexDoc('crx');for(let i=0;i<300;i++){await new Promise(r=>setTimeout(r,500));if(d.status==='ready')break;}});
+ok(await page.evaluate(()=>RC.getDoc('crx').status)==='ready','1) CRX82 проиндексирована');
+await page.evaluate(()=>{RC.go('search');});await sleep(300);
+await page.fill('#s-q','X24V.OP');await page.click('#s-go');await sleep(1500);
+const nres=await page.evaluate(()=>document.querySelectorAll('#s-out .res .item').length); ok(nres>5,'2) найдено страниц: '+nres);
+await page.evaluate(()=>document.querySelector('#view').scrollTop=500);
+await page.click('#s-out .res .item:nth-child(3)');await sleep(2500);await page.click('#v-hn');await sleep(2000);await page.click('#v-hn');await sleep(2000);
+const hb=await page.evaluate(()=>[document.getElementById('v-ht').textContent,document.getElementById('v-hp').textContent,document.getElementById('v-hn').textContent,!!document.getElementById('v-hlist')]);
+ok(/^Ответ 4 из \d+/.test(hb[0])&&/Ответ/.test(hb[1])&&/Ответ/.test(hb[2])&&hb[3],'3) в просмотрщике стрелки по ответам: '+hb.join(' | '));
+const hl=await page.evaluate(()=>{const i=document.querySelector('#v-hl i');return i?getComputedStyle(i).outlineColor:'';}); ok(/255, 23, 68/.test(hl),'4) найденное выделено ярко (красная рамка): '+hl);
+await page.evaluate(()=>{const w=document.getElementById('v-wrap');w.scrollLeft=w.scrollWidth;const r=w.getBoundingClientRect();const mk=(type,x)=>{const t=new Touch({identifier:1,target:w,clientX:x,clientY:r.top+300});w.dispatchEvent(new TouchEvent(type,{touches:type==='touchend'?[]:[t],changedTouches:[t],bubbles:true}));};mk('touchstart',r.left+320);mk('touchend',r.left+120);});await sleep(2500);
+ok(/^Ответ 5 из/.test(await page.evaluate(()=>document.getElementById('v-ht').textContent)),'5) свайп влево — следующий ответ');
+await page.screenshot({path:'/tmp/shots/s1.png'});
+await page.evaluate(()=>RC.onBack());await sleep(800);
+const ab=await page.evaluate(()=>[RC.S.tab,document.querySelectorAll('#s-out .res .item').length,document.getElementById('viewer').hidden,document.querySelectorAll('.res .item.seen').length]);
+ok(ab[0]==='search'&&ab[1]===nres&&ab[2]&&ab[3]>=4,'6) после «Назад» список найденного на месте, просмотренные помечены 👁: '+ab.join(','));
+await page.screenshot({path:'/tmp/shots/s2.png'});
+ok(!errs.length,'7) без ошибок JS '+errs.join('|'));await br.close();srv.close();console.log(fails?('FAILS: '+fails):'ALL OK');process.exit(fails?1:0);})();

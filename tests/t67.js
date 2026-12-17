@@ -1,0 +1,72 @@
+// 1.45.0: «📷 Распознать» — офлайн / онлайн (ИИ) / оба, поиск по разделам, экспорт, история
+const {chromium}=require('/opt/node22/lib/node_modules/playwright');
+const {serve}=require('./harness');const fs=require('fs');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let fails=0; const ok=(c,m)=>{ console.log((c?'  ok  ':'  FAIL ')+m); if(!c) fails++; };
+(async()=>{
+  const srv=await serve(); const br=await chromium.launch({args:['--no-sandbox']});
+  const ctx=await br.newContext({viewport:{width:380,height:820}}); const page=await ctx.newPage();
+  const errs=[]; page.on('pageerror',e=>errs.push(e.message));
+  await page.goto(`http://127.0.0.1:${srv.address().port}/`); await sleep(900);
+  const img='data:image/jpeg;base64,'+fs.readFileSync(__dirname+'/rec_btn.jpg').toString('base64');
+  const wait=async()=>{ for(let i=0;i<90;i++){ await sleep(700); if(await page.evaluate(()=>!!RC.Recog.state.res&&!RC.Recog.state.busy)) return; } };
+  let r=await page.evaluate(()=>{ RC.S.settings.recMode='both'; RC.go('rec'); return {t:document.getElementById('title').textContent,seg:[...document.querySelectorAll('#rc-mode button')].map(b=>b.textContent),tab:!!document.querySelector('#tabs [data-tab=rec]')}; });
+  ok(/Распознать/.test(r.t)&&r.seg.join('|')==='📴 Офлайн|🌐 Онлайн (ИИ)|⚡ Оба'&&r.tab,'1) раздел «Распознать»: переключатель '+r.seg.join(' / '));
+  r=await page.evaluate(()=>{ document.querySelector('#rc-mode [data-v=off]').click(); return RC.S.settings.recMode; });
+  ok(r==='off','2) выбор «Офлайн» запоминается');
+  await page.evaluate(u=>RC.Recog.loadUrl(u,'кнопка'),img); await wait();
+  r=await page.evaluate(()=>({on:RC.Recog.state.on,des:RC.Recog.state.off.p.des,col:RC.Recog.state.off.col.map(c=>c.n),sig:(RC.Recog.state.res.sig||[]).map(x=>x.title),map:(RC.Recog.state.res.map||[]).length,where:(RC.Recog.state.res.where||[]).map(x=>x.title)}));
+  ok(r.on===null&&r.des.indexOf('+MV-S67')>=0&&r.col.indexOf('зелёный')>=0,'3) офлайн: текст +MV-S67 распознан, цвет зелёный, ИИ не вызывался');
+  ok(r.sig.some(t=>/\+MV-S67 · RCi02/.test(t))&&r.map>0&&r.where.some(t=>/S67/.test(t)),'4) найдено: «Сигналы» ('+r.sig.length+'), «Карта» ('+r.map+'), «Где что»');
+  r=await page.evaluate(async()=>{ const el=[...document.querySelectorAll('[data-rl]')].find(e=>/RCi02$/.test(e.querySelector('b').textContent.trim())||/\+MV-S67 · RCi02/.test(e.textContent)); el.click(); await new Promise(r=>setTimeout(r,500)); const a={tab:RC.S.tab,m:RC.Sig.state.m}; RC.closeModal(); return a; });
+  ok(r.tab==='sig'&&r.m==='rci02','5) переход из результата в «Сигналы» к датчику');
+  // онлайн (ИИ подменён)
+  await page.evaluate(()=>{ RC.getKey=()=>'k'; RC.AI.supportsImages=()=>true; RC.ensureConsent=()=>Promise.resolve(true); RC.S.settings.provider='gemini'; RC.S.settings.model=RC.S.settings.model||{}; RC.S.settings.model.gemini='gemini-test'; window.__sent=null;
+    RC.AI.generate=o=>{ window.__sent=o; return {cancel(){},promise:Promise.resolve({text:'```json\n{"kind":"button","name_ru":"Кнопка «Пуск» зелёная","name_en":"Start push button","descr":"Зелёная кнопка пуска.","text":"+MV-S67","designations":["+MV-S67"],"codes":[],"keywords_ru":["кнопка пуск"],"keywords_en":["start button"],"machine":"","assembly":"пульт","color":"зелёный","confidence":80,"advice":""}\n```'})}; };
+    RC.S.settings.recMode='on'; RC.go('rec'); });
+  await page.evaluate(()=>RC.Recog.run()); await wait();
+  r=await page.evaluate(()=>({off:RC.Recog.state.off,name:RC.Recog.state.on.j.name_ru,img:window.__sent&&window.__sent.messages[0].images.length,qs:RC.Recog.state.qs.map(q=>q.q),txt:document.getElementById('view').innerText}));
+  ok(r.off===null&&r.img===1&&/Кнопка «Пуск» зелёная/.test(r.txt)&&r.qs.indexOf('start button')>=0,'6) онлайн: фото ушло ИИ, ответ разобран («'+r.name+'»), офлайн не запускался');
+  await page.evaluate(()=>{ RC.S.settings.recMode='both'; }); await page.evaluate(()=>RC.Recog.run()); await wait();
+  r=await page.evaluate(()=>({off:!!RC.Recog.state.off,on:!!RC.Recog.state.on.j,src:RC.Recog.state.qs.map(q=>q.src)}));
+  ok(r.off&&r.on&&r.src.indexOf('ai')>=0&&r.src.indexOf('ocr')<0,'7) «Оба»: офлайн и ИИ, запросы объединены без повторов ('+r.src.join(',')+')');
+  r=await page.evaluate(async()=>{ const n=RC.Recog.state.qs.length; document.querySelector('[data-qx]').click(); await new Promise(r=>setTimeout(r,600)); const i=document.getElementById('rc-addq'); i.value='датчик утка'; document.getElementById('rc-addb').click(); await new Promise(r=>setTimeout(r,800)); return {n,n2:RC.Recog.state.qs.length,last:RC.Recog.state.qs[RC.Recog.state.qs.length-1].q}; });
+  ok(r.n2===r.n&&r.last==='датчик утка','8) правка запросов: ✕ убирает, «＋ Искать» добавляет');
+  r=await page.evaluate(()=>{ const d=RC.Recog.exportDoc(); return {t:d.title,it:d.items.map(i=>i.h),img:d.imgs[0].src.slice(0,22),btn:!!document.querySelector('.shbtn')}; });
+  ok(/Кнопка/.test(r.t)&&r.it.indexOf('Найдено в разделах программы')>=0&&r.img==='data:image/jpeg;base64'&&r.btn,'9) экспорт: заголовок, сводка, найденное, фото; кнопка «📤 Экспорт»');
+  r=await page.evaluate(async()=>{ document.getElementById('rc-more').click(); await new Promise(r=>setTimeout(r,500)); return RC.Recog.state.more&&RC.Recog.state.more.text.length>10; });
+  ok(r,'10) «🧠 Подробная справка (ИИ)»');
+  r=await page.evaluate(async()=>{ const h=await RC.DB.kvGet('rec:hist',[]); return h.length; });
+  ok(r>=2,'11) история распознаваний сохраняется ('+r+')');
+  r=await page.evaluate(async()=>{ document.getElementById('rc-rr').click(); await new Promise(r=>setTimeout(r,200)); RC.Recog.state.crop={x:0.2,y:0.75,w:0.6,h:0.2}; RC.go('rec',true); await new Promise(r=>setTimeout(r,200)); return {rot:RC.Recog.state.rot,btn:document.getElementById('rc-run').textContent}; });
+  ok(r.rot===90&&/область/.test(r.btn),'12) поворот и выделение области');
+  r=await page.evaluate(()=>{ RC.Recog.state.on=null; RC.getKey=()=>''; RC.S.settings.recMode='on'; RC.go('rec',true); return document.getElementById('view').innerText; });
+  ok(/не настроен/.test(r),'13) без ключа — честное сообщение, что ИИ со зрением не настроен');
+  // 1.46: несколько ИИ, итог-арбитр, эксперт-агент, определитель
+  await page.evaluate(()=>{
+    RC.getKey=p=>(['gemini','claude','openai'].indexOf(p)>=0?'k':''); RC.AI.supportsImages=()=>true; RC.AI.supportsTools=p=>p==='claude'||p==='openai';
+    RC.S.settings.provider='gemini'; RC.S.settings.model=Object.assign(RC.S.settings.model||{},{gemini:'gem-v',claude:'claude-v',openai:'gpt-v'});
+    const ans={gemini:{name_ru:'Кнопка «Пуск»',kind:'button',designations:['S67'],confidence:70},openai:{name_ru:'Кнопка пуска зелёная',kind:'button',designations:['+MV-S67'],confidence:80},claude:{name_ru:'Зелёная кнопка пуск',kind:'button',designations:['+MV-S67'],confidence:85}};
+    window.__calls=[];
+    RC.AI.generate=o=>{ window.__calls.push({p:o.provider,tools:!!o.tools});
+      if(o.tools){ if(o.messages.length===1) return {cancel(){},promise:Promise.resolve({text:'',raw:[],toolCalls:[{id:'t1',name:'find_devices',args:{query:'S67',machine:'rci02'}},{id:'t2',name:'find_location',args:{query:'+MV-S67'}}]})};
+        const ref=JSON.parse(o.messages[2].toolResults[0].content).devices[0].ref;
+        return {cancel(){},promise:Promise.resolve({text:JSON.stringify({kind:'sensor',name_ru:'Датчик S67',designations:['+MV-S67'],confirmed:[ref,'выдумка'],verified:'найден в перечне RCi02',doubts:'',confidence:90})})}; }
+      if(/Ответы нескольких/.test(o.messages[0].text)) return {cancel(){},promise:Promise.resolve({text:JSON.stringify({kind:'button',name_ru:'Кнопка «Пуск» (итог)',designations:['+MV-S67'],confidence:82})})};
+      return {cancel(){},promise:Promise.resolve({text:JSON.stringify(ans[o.provider])})}; };
+    RC.S.settings.recMode='on'; RC.S.settings.recMulti='all'; RC.S.settings.recExpert=false; RC.S.settings.recJudge=true; RC.Recog.state.rot=0; RC.Recog.state.crop=null; RC.go('rec'); });
+  r=await page.evaluate(()=>({seg:[...document.querySelectorAll('#rc-multi button')].map(b=>b.textContent),line:document.getElementById('view').innerText.match(/Спросим \d ИИ/)}));
+  ok(r.seg.length===3&&r.line,'14) «Сколько ИИ»: '+r.seg.join(' / ')+' — '+r.line);
+  await page.evaluate(()=>RC.Recog.run()); await wait();
+  r=await page.evaluate(()=>{ const o=RC.Recog.state.on; return {n:o.list.length,agree:o.j._agree,name:o.j.name_ru,judge:o.judge&&o.judge.p,ask:window.__calls.filter(c=>!c.tools).length,txt:document.getElementById('view').innerText}; });
+  ok(r.n===3&&r.agree.n===3&&r.agree.of===3&&r.judge==='claude'&&/согласны 3 из 3 ИИ/.test(r.txt)&&/итог/.test(r.name),'15) три ИИ параллельно, согласование 3 из 3, итог-арбитр ('+r.name+')');
+  r=await page.evaluate(()=>RC.Recog._merge([{p:'a',j:{name_ru:'Кнопка пуск',kind:'button',designations:['S1'],codes:[],keywords_ru:[],keywords_en:[],confidence:80}},{p:'b',j:{name_ru:'Кнопка пуска',kind:'button',designations:['S1','S2'],codes:[],keywords_ru:[],keywords_en:[],confidence:60}},{p:'c',j:{name_ru:'Датчик давления',kind:'sensor',designations:['B5'],codes:[],keywords_ru:[],keywords_en:[],confidence:90}}]));
+  ok(r._agree.n===2&&r._agree.of===3&&r._agree.alt[0]==='Датчик давления'&&r.designations[0]==='S1'&&r._votes.des[0].n===2,'16) голосование: большинство 2 из 3, обозначение S1 ×2, другая версия показана');
+  await page.evaluate(()=>{ window.__calls=[]; RC.S.settings.recMulti='one'; RC.S.settings.recExpert=true; RC.S.settings.provider='claude'; }); await page.evaluate(()=>RC.Recog.run()); await wait();
+  r=await page.evaluate(()=>{ const o=RC.Recog.state.on; return {steps:o.expert.steps.map(x=>x.t),refs:o.expert.refs,name:o.j.name_ru,top:(RC.Recog.state.res.sig||[])[0],txt:document.getElementById('view').innerText}; });
+  ok(r.steps.join()==='find_devices,find_location'&&r.refs.length===1&&r.refs[0]==='sig:rci02|+MV-S67'&&r.top.why.indexOf('🤖 подтвердил эксперт')>=0&&/проверено экспертом/.test(r.txt),'17) эксперт-агент: проверил по базе ('+r.steps.join(', ')+'), выдуманная ссылка отброшена, подтверждённое — первым');
+  r=await page.evaluate(async()=>{ const k=document.getElementById('rk-k'); k.value='btn'; k.onchange.call(k); await new Promise(r=>setTimeout(r,200)); const z=document.getElementById('rk-z'); const opt=[...z.options].find(o=>/Сигнальные панели/.test(o.value)); z.value=opt.value; z.onchange(); await new Promise(r=>setTimeout(r,200)); const w=document.getElementById('rk-w'); w.value='yellow'; document.getElementById('rk-go').click(); await new Promise(r=>setTimeout(r,200)); const m=document.getElementById('view').innerText.match(/Подходит: (\d+)/); return {n:m&&+m[1]}; });
+  ok(r.n>0&&r.n<100,'18) офлайн-определитель: кнопки · сигнальные панели · yellow → '+r.n+' элементов');
+  ok(!errs.length,'без ошибок JS '+errs.join('|'));
+  await br.close(); srv.close(); console.log(fails?'FAILS '+fails:'ALL OK'); process.exit(fails?1:0);
+})();

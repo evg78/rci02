@@ -1,0 +1,181 @@
+/* 1.49.0 — ИИ-чат: новые возможности.
+   • 🧑‍🔧 Режим «Инженер-разработчик»: структурный инженерный ответ, всё — со ссылкой на страницу или с пометкой «условно».
+   • 🔍 Перекрёстная проверка: другой ИИ сверяет каждое утверждение ответа с теми же страницами документов
+     (подтверждено / нет в документах / противоречит) — меньше ошибок и «отсебятины».
+   • 📚 Авто-подбор документов: приложение само выбирает документы под вопрос (поиск по всем обработанным).
+   • 🩺 Проверка всех ИИ: доступность и скорость каждого ИИ с ключом; результат — в «здоровье» ИИ (очередь сортируется).
+   ES5. */
+(function (g) {
+  'use strict';
+  var RC = g.RC;
+  var P = RC.AIPlus = {};
+  function esc(s) { return RC.esc(s == null ? '' : String(s)); }
+  function pname(p) { return (RC.AI.PROVIDERS[p] && RC.AI.PROVIDERS[p].name) || p; }
+
+  P.ENGINEER = '\n\nРЕЖИМ «ИНЖЕНЕР-РАЗРАБОТЧИК». Ты — ведущий инженер-электрик и наладчик ткацких станков Van de Wiele, разработчик систем управления. Отвечай как инженер на смене: точно, по делу, проверяемо.\n' +
+    'Структура ответа (заголовки — короткие, пропускай пункты, к которым нет данных):\n' +
+    '1. **Суть** — 1–2 предложения.\n' +
+    '2. **Как устроено** — принцип работы по документам: обозначения (+MV-S67, K36, X17.01), листы схемы, сигналы, платы/модули, логика.\n' +
+    '3. **Диагностика по шагам** — что проверить, где именно (обозначение, клемма, разъём, лист), чем (мультиметр, тестер, светодиод платы, меню терминала), какое значение ожидается по документу.\n' +
+    '4. **Вероятные причины** — по убыванию вероятности; у каждой основание.\n' +
+    '5. **Безопасность** — что отключить и заблокировать перед работой (LOTO), если это уместно.\n' +
+    '6. **Чего нет в документах** — честно перечисли, чего не хватает для точного ответа.\n' +
+    'ПРАВИЛА ДОСТОВЕРНОСТИ: каждое обозначение, номер, значение, код и настройку подкрепляй ссылкой на страницу из переданных материалов; то, что следует из опыта, а не из документа, помечай «(условно)»; ничего не выдумывай — если данных нет, так и пиши «в переданных страницах нет данных». Не придумывай номера страниц.';
+
+  /* ---------- 📚 авто-подбор документов под вопрос ---------- */
+  P.pickDocs = function (q, max, activeId) {
+    var docs = (RC.S.docs || []).filter(function (d) { return d.status === 'ready'; }).slice(0, 60);
+    max = max || 4;
+    return Promise.all(docs.map(function (d) {
+      return RC.getSearcher(d.id).then(function (Sx) {
+        if (!Sx) return null;
+        var r; try { r = RC.Search.search(Sx, q, { limit: 4 }); } catch (e) { return null; }
+        var sc = r.results.slice(0, 4).reduce(function (a, it, i) { return a + (it.score || 0) / (i + 1); }, 0);
+        return sc > 0 ? { id: d.id, name: d.name, sc: sc } : null;
+      }, function () { return null; });
+    })).then(function (arr) {
+      arr = arr.filter(Boolean).sort(function (a, b) { return b.sc - a.sc; });
+      if (!arr.length) return activeId ? [activeId] : (docs[0] ? [docs[0].id] : []);
+      var best = arr[0].sc, out = arr.filter(function (x) { return x.sc >= best * 0.3; }).slice(0, max).map(function (x) { return x.id; });
+      return out;
+    });
+  };
+
+  /* ---------- 🔍 перекрёстная проверка другим ИИ ---------- */
+  function pagesText(m, budget) {
+    // страницы, которые получил ИИ при ответе: m.sentBy {docId: [стр]} (несколько документов) или m.sent + m.docId
+    var map = {}; if (m.sentBy) Object.keys(m.sentBy).forEach(function (d) { map[d] = m.sentBy[d] || []; }); else if (m.docId && m.sent) map[m.docId] = m.sent;
+    var ids = Object.keys(map); if (!ids.length) return Promise.resolve({ text: '', labels: {} });
+    var labels = {}; ids.forEach(function (d, i) { labels[d] = 'D' + (i + 1); });
+    return Promise.all(ids.map(function (d) { return RC.getSearcher(d).then(function (Sx) { return { d: d, S: Sx }; }, function () { return { d: d }; }); })).then(function (arr) {
+      var parts = [], used = 0, per = Math.max(2500, Math.floor(budget / Math.max(1, ids.reduce(function (a, d) { return a + map[d].length; }, 0))));
+      arr.forEach(function (x) {
+        if (!x.S) return; var doc = RC.getDoc(x.d) || { name: x.d };
+        map[x.d].forEach(function (p) { var pg = x.S.index.pages[p - 1]; if (!pg || used > budget) return; var t = String(pg.text || '').slice(0, per); used += t.length; parts.push('=== ' + labels[x.d] + ' «' + doc.name + '», стр. ' + p + (pg.printed ? ' (page ' + pg.printed + ')' : '') + ' ===\n' + t); });
+      });
+      return { text: parts.join('\n\n'), labels: labels };
+    });
+  }
+  function pickChecker(exclude) {
+    var P0 = RC.AI.PROVIDERS, list = [], seen = {};
+    [RC.S.settings.provider].concat((RC.S.settings.fallback && RC.S.settings.fallback.list) || [], RC.AI.ORDER || []).forEach(function (p) {
+      if (!p || seen[p] || !P0[p] || P0[p].kind === 'manual' || !RC.getKey(p)) return; seen[p] = 1;
+      var m = RC.S.settings.model && RC.S.settings.model[p]; if (m) list.push({ p: p, m: m });
+    });
+    list.sort(function (a, b) { return RC.AI.healthScore(a.p) - RC.AI.healthScore(b.p); });
+    var other = list.filter(function (c) { return c.p !== exclude; });
+    return { list: other.length ? other : list, same: !other.length };
+  }
+  P.crossCheck = function (q, m) {
+    var pc = pickChecker(m.provider);
+    if (!pc.list.length) return Promise.reject(new Error('Нет ИИ с ключом для проверки.'));
+    return pagesText(m, 40000).then(function (ctx) {
+      if (!ctx.text) throw new Error('У ответа нет переданных страниц — проверять не по чему (ответ без документов).');
+      var sys = 'Ты — строгий технический контролёр. Проверь ответ другого ИИ по страницам документов. Не используй собственные знания для подтверждения: подтверждено только то, что прямо есть в страницах. Ответь ТОЛЬКО JSON.';
+      var user = 'ВОПРОС:\n' + q + '\n\nОТВЕТ, КОТОРЫЙ НАДО ПРОВЕРИТЬ:\n' + String(m.text || '').slice(0, 12000) + '\n\nСТРАНИЦЫ ДОКУМЕНТОВ:\n' + ctx.text +
+        '\n\nРазбей ответ на проверяемые утверждения (обозначения, значения, номера, действия, причинно-следственные связи; до 15 самых важных) и верни JSON: {"items":[{"claim":"утверждение кратко","verdict":"ok|missing|contra","where":"D1 стр. 12 — если найдено","note":"что именно сказано в документе или почему не найдено"}],"score":0-100,"summary":"1–2 предложения: насколько ответу можно доверять и что перепроверить"}. verdict: ok — прямо подтверждено страницами; missing — в переданных страницах этого нет (может быть опытом или домыслом); contra — страницы говорят иное.';
+      function attempt(i) {
+        var c = pc.list[i]; if (!c) return Promise.reject(new Error('Ни один ИИ не смог выполнить проверку.'));
+        return RC.ensureConsent(c.p, 'вопрос, ответ и страницы документов для проверки (перекрёстная проверка).').then(function (ok) {
+          if (!ok) return attempt(i + 1);
+          var h = RC.AI.generate({ provider: c.p, model: c.m, key: RC.getKey(c.p), system: sys, messages: [{ role: 'user', text: user }], json: true });
+          return h.promise.then(function (r) {
+            var raw = String((r && r.text) || ''), mm = /\{[\s\S]*\}/.exec(raw.replace(/```(?:json)?/g, '')), j = null;
+            try { j = mm ? JSON.parse(mm[0]) : null; } catch (e) { j = null; }
+            if (!j || !Array.isArray(j.items)) throw Object.assign(new Error('Проверяющий ИИ вернул ответ не в том формате'), { kind: 'bad' });
+            j.items = j.items.slice(0, 20).map(function (it) { return { claim: String(it.claim || ''), verdict: /^(ok|missing|contra)$/.test(it.verdict) ? it.verdict : 'missing', where: String(it.where || ''), note: String(it.note || '') }; });
+            return { p: c.p, m: c.m, same: pc.same, items: j.items, score: Math.max(0, Math.min(100, +j.score || 0)), summary: String(j.summary || ''), ts: Date.now() };
+          }, function (e) { if (i + 1 < Math.min(pc.list.length, 4) && e && e.message !== 'cancelled') return attempt(i + 1); throw e; });
+        });
+      }
+      return attempt(0);
+    });
+  };
+  P.xcheckHtml = function (x) {
+    if (!x) return '';
+    if (x.busy) return '<div class="xchk"><b>🔍 Перекрёстная проверка…</b> <span class="small muted">другой ИИ сверяет ответ со страницами</span></div>';
+    if (x.err) return '<div class="xchk"><b>🔍 Перекрёстная проверка не выполнена:</b> <span class="small">' + esc(x.err) + '</span></div>';
+    var n = { ok: 0, missing: 0, contra: 0 }; x.items.forEach(function (it) { n[it.verdict]++; });
+    var col = x.score >= 80 ? 'ok' : x.score >= 55 ? 'warn' : 'bad';
+    return '<details class="xchk ' + col + '"' + (n.contra ? ' open' : '') + '><summary><b>🔍 Проверено другим ИИ: ' + x.score + '/100</b> · ✅ ' + n.ok + ' · ❔ ' + n.missing + ' · ❌ ' + n.contra + '</summary>' +
+      (x.summary ? '<div class="small" style="margin:4px 0">' + esc(x.summary) + '</div>' : '') +
+      x.items.map(function (it) { return '<div class="xi ' + it.verdict + '">' + (it.verdict === 'ok' ? '✅' : it.verdict === 'contra' ? '❌' : '❔') + ' ' + esc(it.claim) + (it.where ? ' <span class="small muted">— ' + esc(it.where) + '</span>' : '') + (it.note ? '<div class="small muted">' + esc(it.note) + '</div>' : '') + '</div>'; }).join('') +
+      '<div class="small muted" style="margin-top:4px">Проверял: ' + esc(pname(x.p)) + ' · ' + esc(x.m) + (x.same ? ' (тот же сервис — другого ИИ с ключом нет)' : '') + '. ❔ — в переданных страницах этого нет: может быть верно по опыту, но документом не подтверждено.</div></details>';
+  };
+
+  /* ---------- 🩺 проверка всех ИИ ---------- */
+  /* 1.61.0: причина сбоя простыми словами + что делать */
+  function why(e) {
+    var k = e && e.kind || '', m = String(e && e.message || e || ''), st = e && e.status || 0;
+    if (/country|region|location|territor|not available in your|unsupported_country|geo/i.test(m)) return { r: 'сервис недоступен в вашем регионе', fix: 'используйте другой ИИ или «Через приложения ИИ»' };
+    if (k === 'auth') return { r: 'ключ не принят (' + st + ')', fix: 'создайте новый ключ на сайте сервиса и сохраните заново' };
+    if (k === 'billing') return { r: 'нет средств / закончилась бесплатная квота', fix: 'подождите обновления квоты или выберите другой бесплатный ИИ' };
+    if (k === 'rate') return { r: 'лимит запросов (429)', fix: 'бесплатный лимит на минуту/сутки исчерпан — подождите или используйте другой ИИ' };
+    if (k === 'model') return { r: 'модель удалена или недоступна', fix: 'подбираю другую модель автоматически' };
+    if (k === 'network') return { r: 'нет связи с сервисом', fix: 'проверьте интернет; если остальные работают — сервис может быть заблокирован у провайдера связи' };
+    if (k === 'server') return { r: 'сервис временно недоступен', fix: 'повторите позже' };
+    if (/пуст/i.test(m)) return { r: 'модель вернула пустой ответ', fix: 'подбираю другую модель автоматически' };
+    return { r: m.slice(0, 90), fix: '' };
+  }
+  P.why = why;
+  function ping(p, m) {
+    var h = RC.AI.generate({ provider: p, model: m, key: RC.getKey(p) || '', system: 'Отвечай одним словом.', messages: [{ role: 'user', text: 'Проверка связи. Ответь: ОК' }] });
+    var to, t = new Promise(function (_, rej) { to = setTimeout(function () { try { h.cancel(); } catch (e) { } var e = new Error('нет ответа за 30 с'); e.kind = 'server'; rej(e); }, 30000); });
+    return Promise.race([h.promise, t]).then(function (r) { clearTimeout(to); return r; }, function (e) { clearTimeout(to); throw e; });
+  }
+  P.healthCheck = function () {
+    var P0 = RC.AI.PROVIDERS, list = [], st = RC.S.settings;
+    (RC.AI.ORDER || Object.keys(P0)).forEach(function (p) {
+      var c = P0[p]; if (!c || c.kind === 'manual') return;
+      var has = RC.getKey(p) || c.noKey; if (!has) return;
+      if (c.noKey && !RC.getKey(p) && !(st.model && st.model[p]) && !st['nk_' + p]) return; // сервисы без ключа — только если ими уже пользовались
+      list.push({ p: p, m: st.model && st.model[p] || '', st: 'wait' });
+    });
+    if (!list.length) { RC.toast('Нет подключённых ИИ — добавьте ключ в Настройках', 3000); return; }
+    var b = RC.modal('<h3 style="margin:0 0 6px">🩺 Проверка и ремонт ИИ</h3><div class="small muted" style="margin-bottom:8px">Каждому подключённому ИИ отправляется короткий вопрос «ОК?» (документы не отправляются). Если модель удалена или отвечает пусто — приложение само подберёт рабочую модель этого сервиса (сначала бесплатные) и сохранит её. Время ответа и сбои запоминаются: в режимах «Авто», «Гонка» и «Совет» рабочие ИИ идут первыми.</div><div id="hc-list"></div><div class="small muted" id="hc-sum" style="margin-top:6px"></div><div class="row" style="margin-top:10px"><button id="hc-rst" class="small">Сбросить статистику</button><span class="sp"></span><button id="hc-no">Закрыть</button></div>');
+    function draw() {
+      if (!document.body.contains(b)) return;
+      var H = RC.AI.health();
+      b.querySelector('#hc-list').innerHTML = list.slice().sort(function (a, c) { var o = { ok: 0, fix: 1, wait: 2, err: 3 }; return (o[a.st] - o[c.st]) || ((a.ms || 1e9) - (c.ms || 1e9)); }).map(function (c) {
+        var h = H[c.p] || {};
+        return '<div class="item" style="gap:8px"><span style="width:22px">' + (c.st === 'wait' ? '⏳' : c.st === 'ok' ? '✅' : c.st === 'fix' ? '🔧' : '❌') + '</span><span style="flex:1;min-width:0"><b>' + esc(pname(c.p)) + '</b><br><span class="small muted">' + esc(c.m || 'модель не выбрана') + (c.note ? ' · ' + esc(c.note) : '') + '</span>' + (c.err ? '<br><span class="small"><b>' + esc(c.err.r) + '</b>' + (c.err.fix ? ' — ' + esc(c.err.fix) : '') + '</span>' : '') + '</span>' + (c.ms ? '<span class="small">' + (c.ms / 1000).toFixed(1) + ' с</span>' : '') + '</div>';
+      }).join('');
+      var n = { ok: 0, err: 0 }; list.forEach(function (c) { if (c.st === 'ok' || c.st === 'fix') n.ok++; else if (c.st === 'err') n.err++; });
+      b.querySelector('#hc-sum').textContent = 'Работают: ' + n.ok + ' из ' + list.length + (n.err ? ' · не работают: ' + n.err : '');
+    }
+    draw();
+    b.querySelector('#hc-no').onclick = RC.closeModal;
+    b.querySelector('#hc-rst').onclick = function () { RC.AI.healthReset(); RC.toast('Статистика сброшена'); draw(); };
+    function tryAlternatives(c, firstErr) {
+      c.note = 'подбираю модель…'; draw();
+      return RC.AI.listModels(c.p, RC.getKey(c.p) || '').then(function (ms) {
+        var cand = (ms || []).filter(function (x) { return x.id !== c.m; });
+        var free = cand.filter(function (x) { return x.free || /:free$|flash|mini|lite|small|8b|instruct|gemma/i.test(x.id) && !/pro|argon|ultra|image|tts|audio|live|embed/i.test(x.id); });
+        cand = free.concat(cand.filter(function (x) { return free.indexOf(x) < 0; })).slice(0, 4);
+        if (!cand.length) throw firstErr;
+        var i = 0;
+        function next() {
+          if (i >= cand.length) throw firstErr;
+          var m = cand[i++].id; c.note = 'пробую ' + m; draw();
+          var t0 = Date.now();
+          return ping(c.p, m).then(function () { c.ms = Date.now() - t0; return m; }, function (e) { if (e && (e.kind === 'auth' || e.kind === 'network')) throw e; return next(); });
+        }
+        return next();
+      });
+    }
+    list.forEach(function (c) {
+      var t0 = Date.now();
+      var first = c.m ? ping(c.p, c.m).then(function () { c.ms = Date.now() - t0; c.st = 'ok'; }) : Promise.reject(Object.assign(new Error('модель не выбрана'), { kind: 'model' }));
+      first.catch(function (e) {
+        var w = why(e);
+        if (e && (e.kind === 'model' || /пуст/i.test(String(e.message || '')) || (e.kind === 'bad' && /model|модел/i.test(String(e.message || ''))))) {
+          return tryAlternatives(c, e).then(function (m) {
+            st.model = st.model || {}; st.model[c.p] = m; RC.saveSettings();
+            c.st = 'fix'; c.note = 'модель заменена: ' + (c.m || '—') + ' → ' + m; c.m = m; c.err = null;
+          }, function (e2) { c.st = 'err'; c.note = ''; c.err = why(e2 || e); });
+        }
+        c.st = 'err'; c.err = w;
+      }).then(draw, draw);
+    });
+  };
+})(window);

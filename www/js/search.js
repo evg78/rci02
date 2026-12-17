@@ -1,0 +1,161 @@
+/* Поиск: обратный индекс BM25 по страницам + точный поиск по обозначениям (Device tree) + печатные номера листов */
+(function (g) {
+  'use strict';
+  var RC = g.RC = g.RC || {};
+  var K1 = 1.2, B = 0.75;
+  var REFRE = /=\d{1,3}(?:\+[A-Z]{1,3})?\/\d{1,4}[A-Za-z]?(?:\.[a-z0-9])?/g;
+
+  function build(index) {
+    var inv = {}, lens = [], total = 0, N = index.pages.length;
+    index.pages.forEach(function (pg, i) {
+      var toks = RC.tokenize(pg.text), tf = {};
+      var tt = RC.tokenize((pg.title || '') + ' ' + (pg.printed || ''));
+      for (var r = 0; r < 3; r++) toks = toks.concat(tt); // заголовок страницы весомее
+      toks.forEach(function (t) { tf[t] = (tf[t] || 0) + 1; });
+      Object.keys(tf).forEach(function (t) { (inv[t] || (inv[t] = [])).push([i, tf[t]]); });
+      lens[i] = toks.length; total += toks.length;
+    });
+    return { index: index, inv: inv, vocab: Object.keys(inv), lens: lens, avg: total / Math.max(1, N), N: N };
+  }
+
+  function idf(df, N) { return Math.log(1 + (N - df + 0.5) / (df + 0.5)); }
+
+  // Разбор запроса: прямые ссылки на страницы/листы, обозначения, слова
+  function parseQuery(S, q) {
+    var out = { direct: [], words: [], expanded: [], keys: [], terms: [] };
+    var m;
+    var low = q.toLowerCase();
+    var pg = /(?:стр(?:аниц\w*)?\.?|page|p\.)\s*(\d{1,3})\b/i.exec(q) || /^\s*(\d{1,3})\s*$/.exec(q);
+    if (pg && +pg[1] >= 1 && +pg[1] <= S.N) out.direct.push({ page: +pg[1], why: 'номер страницы PDF' });
+    var re = /=\d{1,3}(?:\+[A-Z]{1,3})?\/\d{1,4}[A-Za-z]?(?:\.[a-z0-9])?/g;
+    while ((m = re.exec(q.toUpperCase()))) {
+      var ref = m[0].replace(/\.(\d)$/, '');
+      var p = S.index.printedToPage[ref] || S.index.printedToPage[m[0]];
+      if (p) out.direct.push({ page: p, why: 'печатный лист ' + ref });
+    }
+    out.words = RC.tokenize(q);
+    out.expanded = RC.tokenize(RC.expandRu(low));
+    // обозначения: любое слово запроса, совпавшее с ключом индекса устройств
+    var seen = {};
+    q.split(/[\s,;()«»"]+/).forEach(function (w) {
+      var k = RC.compKey(w);
+      if (k && k.length >= 2 && S.index.components[k] && !seen[k]) { seen[k] = 1; out.keys.push(k); }
+    });
+    out.terms = out.keys.slice();
+    out.words.forEach(function (w) { if (/\d/.test(w) && out.terms.indexOf(w) < 0) out.terms.push(w); });
+    return out;
+  }
+
+  function scoreWords(S, words, weight, scores, prefix) {
+    var seenTok = {};
+    words.forEach(function (w) {
+      if (seenTok[w]) return; seenTok[w] = 1;
+      var cands = [[w, 1]];
+      if (prefix && (w.length >= 3) && (/\d/.test(w) || w.length >= 4)) {
+        for (var i = 0; i < S.vocab.length; i++) { var v = S.vocab[i]; if (v !== w && v.indexOf(w) === 0 && v.length <= w.length + 3) cands.push([v, 0.5]); }
+      }
+      cands.forEach(function (c) {
+        var post = S.inv[c[0]]; if (!post) return;
+        var wi = idf(post.length, S.N);
+        post.forEach(function (pr) {
+          var tf = pr[1], dl = S.lens[pr[0]];
+          var s = wi * (tf * (K1 + 1)) / (tf + K1 * (1 - B + B * dl / S.avg));
+          scores[pr[0]] = (scores[pr[0]] || 0) + s * weight * c[1];
+        });
+      });
+    });
+  }
+
+  function snippet(text, terms) {
+    var low = text.toLowerCase(), best = -1, bl = 0;
+    terms.forEach(function (t) {
+      if (!t || t.length < 2) return;
+      var i = low.indexOf(t.toLowerCase());
+      if (i >= 0 && (best < 0 || i < best)) { best = i; bl = t.length; }
+    });
+    if (best < 0) return text.replace(/\s+/g, ' ').slice(0, 140);
+    var a = Math.max(0, best - 60), b = Math.min(text.length, best + bl + 90);
+    return (a > 0 ? '…' : '') + text.slice(a, b).replace(/\s+/g, ' ') + (b < text.length ? '…' : '');
+  }
+
+  // Основной поиск. opts: {extraWords: слова от ИИ-переписывания запроса, limit}
+  function search(S, q, opts) {
+    opts = opts || {};
+    var pq = parseQuery(S, q), scores = {}, why = {}, why_title = {};
+    scoreWords(S, pq.words, 1.0, scores, true);
+    scoreWords(S, pq.expanded, 0.6, scores, false);
+    if (opts.extraWords) scoreWords(S, RC.tokenize(opts.extraWords), 0.8, scores, true);
+    // Заголовок листа — самый надёжный признак темы: бонус за каждое совпавшее слово
+    var qset = {};
+    pq.words.concat(pq.expanded, opts.extraWords ? RC.tokenize(opts.extraWords) : []).forEach(function (w) { if (w.length >= 3) qset[w] = 1; });
+    S.index.pages.forEach(function (pg, i) {
+      if (!pg.title) return;
+      var tt = RC.tokenize(pg.title), hit = 0, seenT = {};
+      tt.forEach(function (t) { if (qset[t] && !seenT[t]) { seenT[t] = 1; hit++; } });
+      if (hit) { scores[i] = (scores[i] || 0) + 3.2 * hit; (why_title[i] = 1); }
+    });
+    var devices = [];
+    pq.keys.forEach(function (k) {
+      S.index.components[k].forEach(function (e) {
+        devices.push({ key: k, d: e.d, loc: e.loc, parent: e.parent, refs: e.refs });
+        var pagesSeen = {};
+        e.refs.forEach(function (r) { if (r[0]) pagesSeen[r[0]] = (pagesSeen[r[0]] || 0) + 1; });
+        Object.keys(pagesSeen).forEach(function (p) {
+          scores[p - 1] = (scores[p - 1] || 0) + 7 + Math.min(3, pagesSeen[p]);
+          (why[p - 1] = why[p - 1] || []).push('обозначение ' + e.d);
+        });
+      });
+    });
+    pq.direct.forEach(function (d) { scores[d.page - 1] = (scores[d.page - 1] || 0) + 100; (why[d.page - 1] = why[d.page - 1] || []).push(d.why); });
+    var ids = Object.keys(scores).map(Number).sort(function (a, b) { return scores[b] - scores[a]; }).slice(0, opts.limit || 30);
+    var snipTerms = pq.terms.concat(pq.words, pq.expanded.slice(0, 6));
+    var results = ids.map(function (i) {
+      var pg = S.index.pages[i];
+      return { page: pg.n, printed: pg.printed, title: pg.title, score: scores[i], why: why[i] || [], snippet: snippet(pg.text, snipTerms) };
+    });
+    return { results: results, devices: devices, terms: pq.terms, parsed: pq };
+  }
+
+  // Страницы, на которые ссылаются перекрёстные ссылки текста страницы: {page: count}
+  function crossRefs(S, pageNo) {
+    var txt = S.index.pages[pageNo - 1].text, m, out = {};
+    REFRE.lastIndex = 0;
+    while ((m = REFRE.exec(txt))) {
+      var ref = m[0].replace(/\.\d$/, '');
+      var p = S.index.printedToPage[ref] || S.index.printedToPage[m[0]];
+      if (p && p !== pageNo) out[p] = (out[p] || 0) + 1;
+    }
+    return out;
+  }
+
+  // Отбор страниц для контекста ИИ: лучшие по поиску + страницы, на которые ведут перекрёстные ссылки
+  function retrieve(S, question, history, opts) {
+    opts = opts || {};
+    var maxPages = opts.maxPages || 8, maxChars = opts.maxChars || 60000;
+    var q = question;
+    // уточняющие вопросы: добавляем слова из предыдущего вопроса пользователя
+    if (history && history.length && q.split(/\s+/).length < 6) {
+      for (var i = history.length - 1; i >= 0; i--) if (history[i].role === 'user') { q = history[i].text + ' ' + question; break; }
+    }
+    var r = search(S, q, { limit: maxPages, extraWords: opts.extraWords });
+    var chosen = r.results.map(function (x) { return x.page; });
+    var extra = [];
+    if (opts.followRefs !== false && chosen.length) {
+      var cnt = {};
+      chosen.slice(0, 3).forEach(function (p) {
+        var c = crossRefs(S, p);
+        Object.keys(c).forEach(function (k) { if (chosen.indexOf(+k) < 0) cnt[k] = (cnt[k] || 0) + c[k]; });
+      });
+      extra = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; }).slice(0, 3).map(Number);
+    }
+    var pages = chosen.concat(extra), total = 0, final = [];
+    for (var j = 0; j < pages.length; j++) {
+      var len = S.index.pages[pages[j] - 1].text.length;
+      if (final.length && total + len > maxChars) continue;
+      final.push(pages[j]); total += len;
+    }
+    return { pages: final, devices: r.devices, terms: r.terms, results: r.results, extra: extra };
+  }
+
+  RC.Search = { build: build, search: search, retrieve: retrieve, crossRefs: crossRefs, snippet: snippet, REFRE: REFRE };
+})(window);

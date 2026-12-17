@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="color-scheme" content="light dark">
+<title>Электросхема RCi02 — ИИ-помощник</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app">
+  <header id="topbar"><div id="title">Документы</div><div id="topright"></div></header>
+  <main id="view"></main>
+  <nav id="tabs">
+    <button data-tab="docs"><span>📄</span>Файлы</button>
+    <button data-tab="chat"><span>💬</span>ИИ-чат</button>
+    <button data-tab="weaver"><span>🧵</span>Ткач</button>
+    <button data-tab="search"><span>🔍</span>Поиск</button>
+    <button data-tab="where"><span>📍</span>Где что</button>
+    <button data-tab="map"><span>🗺</span>Карта</button>
+    <button data-tab="circ"><span>🧭</span>Цепь</button>
+    <button data-tab="mach"><span>🏭</span>Станок</button>
+    <button data-tab="sig"><span>🔌</span>Сигналы</button>
+    <button data-tab="rec"><span>📷</span>Распознать</button>
+    <button data-tab="learn"><span>🧠</span>Изучение</button>
+    <button data-tab="sym"><span>🔣</span>Обозн.</button>
+    <button data-tab="errs"><span>⚠️</span>Ошибки</button>
+    <button data-tab="tg"><span>📣</span>Случаи</button>
+    <button data-tab="net"><span>🌐</span>В сети</button>
+    <button data-tab="ph"><span>📸</span>Фото</button>
+    <button data-tab="base"><span>🗄</span>База</button>
+    <button data-tab="bm"><span>🔖</span>Закладки</button>
+    <button data-tab="fav"><span>⭐</span>Избранное</button>
+    <button data-tab="set"><span>⚙️</span>Настройки</button>
+  </nav>
+</div>
+<div id="viewer" hidden></div>
+<div id="modal" hidden></div>
+<div id="toast" hidden></div>
+<script src="js/lib/pdf.min.js"></script>
+<script src="js/util.js"></script>
+<script src="js/db.js"></script>
+<script src="js/lock.js"></script>
+<script src="js/native.js"></script>
+<script src="js/indexer.js"></script>
+<script src="js/search.js"></script>
+<script src="js/notation.js"></script>
+<script src="js/profiles.js"></script>
+<script src="js/verify.js"></script>
+<script src="js/glossary.js"></script>
+<script src="js/usage.js"></script>
+<script src="js/about.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/ai_plus.js"></script>
+<script src="js/models.js"></script>
+<script src="js/agent.js"></script>
+<script src="js/viewer.js"></script>
+<script src="js/ocr.js"></script>
+<script src="js/help.js"></script>
+<script src="js/core.js"></script>
+<script src="js/docadd.js"></script>
+<script src="js/attach.js"></script>
+<script src="js/chat.js"></script>
+<script src="js/export.js"></script>
+<script src="js/share.js"></script>
+<script src="js/print.js"></script>
+<script src="js/backup.js"></script>
+<script src="js/tabs.js"></script>
+<script src="js/trace.js"></script>
+<script src="js/machines.js"></script>
+<script src="js/diag.js"></script>
+<script src="js/annot.js"></script>
+<script src="js/pageedit.js"></script>
+<script src="js/codes.js"></script>
+<script src="js/errors.js"></script>
+<script src="js/data/tg_data.js"></script>
+<script src="js/data/tg_hash.js"></script>
+<script src="js/tg.js"></script>
+<script src="js/hl.js"></script>
+<script src="js/base.js"></script>
+<script src="js/basexfer.js"></script>
+<script src="js/notesxfer.js"></script>
+<script src="js/data/vdw_msgs.js"></script>
+<script src="js/data/crp_catalog.js"></script>
+<script src="js/errors_builtin.js"></script>
+<script src="js/quick.js"></script>
+<script src="js/dict_ru_en.js"></script>
+<script src="js/weaver_core.js"></script>
+<script src="js/weaver.js"></script>
+<script src="js/data/maint_data.js"></script>
+<script src="js/data/loc_data.js"></script>
+<script src="js/data/sch_ocr.js"></script>
+<script src="js/data/dev_data.js"></script>
+<script src="js/where.js"></script>
+<script src="js/map.js"></script>
+<script src="js/data/sym_el.js"></script>
+<script src="js/data/sym_me.js"></script>
+<script src="js/data/sym_codes.js"></script>
+<script src="js/data/sym_verified.js"></script>
+<script src="js/symbols.js"></script>
+<script src="js/data/mach_model.js"></script>
+<script src="js/machine_views.js"></script>
+<script src="js/machine_el.js"></script>
+<script src="js/machine_el2.js"></script>
+<script src="js/machine_el3.js"></script>
+<script src="js/machine_el4.js"></script>
+<script src="js/machine_el5.js"></script>
+<script src="js/machine_el6.js"></script>
+<script src="js/circ.js"></script>
+<script src="js/circ_doc.js"></script>
+<script src="js/data/sig_data.js"></script>
+<script src="js/sig_tr.js"></script>
+<script src="js/signals.js"></script>
+<script src="js/data/sig_nat.js"></script>
+<script src="js/data/sig_msg.js"></script>
+<script src="js/signals_nat.js"></script>
+<script src="js/machine.js"></script>
+<script src="js/templates.js"></script>
+<script src="js/mtrack.js"></script>
+<script src="js/compare.js"></script>
+<script src="js/voice.js"></script>
+<script src="js/cabinet.js"></script>
+<script src="js/cabai.js"></script>
+<script src="js/pack.js"></script>
+<script src="js/recog.js"></script>
+<script src="js/learn.js"></script>
+<script src="js/data/net_data.js"></script>
+<script src="js/net.js"></script>
+<script src="js/data/photos.js"></script>
+<script src="js/data/hmi_data.js"></script>
+<script src="js/photos.js"></script>
+<script src="js/hmi.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

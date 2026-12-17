@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Конвертер случаев</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#1d2433;--mut:#667085;--line:#e3e6eb;--acc:#2563eb;--ok:#1f7a45;--warn:#b54708}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#14171c;--card:#1d2128;--fg:#e8ebf0;--mut:#9aa3b2;--line:#2c323b;--acc:#5b8def;--ok:#6fd39a;--warn:#f0a35e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:22px;margin:4px 0 4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}
+.mut{color:var(--mut)}
+.small{font-size:13px}
+label.opt{display:flex;gap:8px;align-items:flex-start;margin:8px 0}
+button{font:inherit;padding:9px 16px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+button:disabled{opacity:.5;cursor:default}
+input[type=date],input[type=number]{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:18px;text-align:center}
+.bar{height:8px;background:var(--line);border-radius:6px;overflow:hidden;margin:10px 0}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.ok{color:var(--ok)} .warn{color:var(--warn)}
+ol{padding-left:20px} li{margin:4px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>📣 Конвертер случаев</h1>
+<div class="mut">Экспорт Telegram-канала → файл обновления для «RCi02 Assistant» (раздел «📣 Случаи»). Всё считается здесь, в браузере: файлы никуда не отправляются.</div>
+
+<div class="card" id="sandbox" hidden style="border-color:#f0a35e"><b class="warn">⚠️ Конвертер открыт во встроенном просмотре, а не как файл на компьютере.</b><div class="small" style="margin-top:6px">Здесь браузер не даёт запустить распознавание текста на фото. Скачайте «Случаи-конвертер.html» и откройте его из «Загрузок» двойным щелчком: в адресной строке должно быть <b>file:///…</b>.</div></div>
+<div class="card">
+<ol class="small">
+<li>В <b>Telegram Desktop</b>: канал → ⋮ → «Экспорт истории чата» → формат <b>JSON</b> (фото — по желанию).</li>
+<li>Здесь выберите <b>папку экспорта</b> (с фото — будут миниатюры и поиск похожих снимков) или только файл <b>result.json</b>.</li>
+<li>Нажмите «Сделать файл обновления» — скачается <b>sluchai-ДАТА.zip</b>.</li>
+<li>Перенесите zip на телефон. В приложении: «📣 Случаи» → «⚙️ Источник данных» → «📥 Загрузить обновление».</li>
+</ol>
+</div>
+
+<div class="card">
+<div class="drop">
+<div><button class="pri" id="pickDir">📁 Выбрать папку экспорта</button> &nbsp; <button id="pickJson">📄 Только result.json</button></div>
+<input type="file" id="dir" webkitdirectory directory multiple hidden>
+<input type="file" id="json" accept=".json,application/json" hidden>
+<div class="small mut" id="picked" style="margin-top:8px">Ничего не выбрано</div>
+</div>
+<label class="opt"><input type="checkbox" id="onlyNew" checked><span>Только сообщения новее, чем встроенные в приложение (<span id="builtinLast">—</span>). Файл получится маленьким. Снимите галочку для полной загрузки.</span></label>
+<label class="opt"><input type="checkbox" id="thumbs" checked><span>Миниатюры фото (если выбрана папка с фото). Около 5 КБ на снимок.</span></label>
+<label class="opt"><input type="checkbox" id="ocr" checked><span>🔤 Распознать текст на фото (экраны с ошибками, таблички, надписи) — чтобы искать по нему. Нужен интернет (загрузится модуль распознавания, ~20 МБ), примерно 1–2 с на снимок: на 4000 фото — около часа. Можно оставить компьютер работать.</span></label>
+<div style="margin-top:10px"><button class="pri" id="go" disabled>⚙️ Сделать файл обновления</button></div>
+<div class="bar"><i id="prog"></i></div>
+<div id="stat" class="small mut"></div>
+<div id="log" class="small"></div>
+</div>
+</main>
+<script>
+'use strict';
+// последнее встроенное сообщение в APK (подставляется при сборке)
+var BUILTIN_LAST_ID = __BUILTIN_LAST_ID__, BUILTIN_LAST_DATE = '__BUILTIN_LAST_DATE__';
+var EPOCH = 1704067200, KIND = { voice_message: 'v', video_message: 'f', video_file: 'f', sticker: 's', audio_file: 'a', animation: 'f' };
+var $ = function (id) { return document.getElementById(id); };
+var files = null, jsonFile = null;
+var SANDBOX = (function () { try { return window.self !== window.top || /claudeusercontent|claude\.ai/.test(location.hostname); } catch (e) { return true; } })();
+if (SANDBOX) { $('sandbox').hidden = false; }
+$('builtinLast').textContent = BUILTIN_LAST_DATE ? 'до ' + BUILTIN_LAST_DATE + ', сообщение № ' + BUILTIN_LAST_ID : 'нет';
+if (!BUILTIN_LAST_ID) { $('onlyNew').checked = false; $('onlyNew').disabled = true; }
+$('pickDir').onclick = function () { $('dir').click(); };
+$('pickJson').onclick = function () { $('json').click(); };
+$('dir').onchange = function () {
+  files = {}; jsonFile = null; var n = 0, ph = 0;
+  [].forEach.call(this.files, function (f) {
+    var p = (f.webkitRelativePath || f.name).replace(/\\/g, '/'), rel = p.split('/').slice(1).join('/');
+    files[rel] = f; n++; if (/^photos\//.test(rel)) ph++;
+    if (rel === 'result.json') jsonFile = f;
+  });
+  $('picked').innerHTML = jsonFile ? 'Папка: файлов ' + n + ', фото ' + ph + ' · <span class="ok">result.json найден</span>' : '<span class="warn">В папке нет result.json — выберите папку экспорта (формат JSON)</span>';
+  $('go').disabled = !jsonFile;
+};
+$('json').onchange = function () { files = null; jsonFile = this.files[0] || null; $('picked').textContent = jsonFile ? 'Файл: ' + jsonFile.name + ' (без фото)' : 'Ничего не выбрано'; $('go').disabled = !jsonFile; };
+function log(t, cls) { var d = document.createElement('div'); if (cls) d.className = cls; d.textContent = t; $('log').appendChild(d); }
+function prog(x) { $('prog').style.width = Math.round(x * 100) + '%'; }
+function txt(x) { var t = x.text || ''; return typeof t === 'string' ? t : t.map(function (p) { return typeof p === 'string' ? p : (p.text || ''); }).join(''); }
+
+// хэш снимка — тот же алгоритм, что в приложении (dHash 9×8 + aHash 8×8)
+function hashOf(img) {
+  function gray(w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h; var x = c.getContext('2d'); x.drawImage(img, 0, 0, w, h); var d = x.getImageData(0, 0, w, h).data, o = []; for (var i = 0; i < d.length; i += 4) o.push(d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114); return o; }
+  var a = gray(9, 8), bits = '', i, j; for (j = 0; j < 8; j++) for (i = 0; i < 8; i++) bits += a[j * 9 + i] > a[j * 9 + i + 1] ? '1' : '0';
+  var b = gray(8, 8), avg = b.reduce(function (s, v) { return s + v; }, 0) / 64; for (i = 0; i < 64; i++) bits += b[i] > avg ? '1' : '0';
+  var hex = ''; for (i = 0; i < 128; i += 4) hex += parseInt(bits.substr(i, 4), 2).toString(16); return hex;
+}
+function thumbOf(img, max) {
+  var k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.55).split(',')[1];
+}
+function loadImg(f) { return createImageBitmap(f); }
+// распознавание текста: tesseract.js 5.1.1 с jsDelivr, 3 потока, русский + английский
+var TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/';
+function loadScript(src) { return new Promise(function (res, rej) { var s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = function () { rej(new Error('нет интернета или модуль недоступен: ' + src)); }; document.head.appendChild(s); }); }
+async function ocrScheduler(n) {
+  if (!window.Tesseract) await loadScript(TESS + 'tesseract.min.js');
+  var sch = Tesseract.createScheduler();
+  for (var i = 0; i < n; i++) sch.addWorker(await Tesseract.createWorker('rus+eng', 1, { workerPath: TESS + 'worker.min.js' }));
+  return sch;
+}
+// только уверенно распознанные слова/коды (≥ 3 символов, уверенность ≥ 75), без мусора
+function cleanWords(data) {
+  var out = [], seen = {};
+  (data.words || []).forEach(function (w) {
+    var t = String(w.text || '').replace(/^[^A-Za-zА-Яа-яЁё0-9]+|[^A-Za-zА-Яа-яЁё0-9]+$/g, '');
+    if (w.confidence < 75 || t.length < 3 || t.length > 30) return;
+    var L = (t.match(/[A-Za-zА-Яа-яЁё]/g) || []).length, D = (t.match(/\d/g) || []).length;
+    if (L + D < t.length * 0.8) return;
+    if (/[A-Za-z]/.test(t) && /[А-Яа-яЁё]/.test(t)) return;
+    if (L >= 3 && !/[aeiouyаеёиоуыэюя]/i.test(t)) return;
+    if (/^(redmi|note|pro|aape|poco|xiaomi|shot|camera|samsung|galaxy)$/i.test(t)) return; var k = t.toLowerCase(); if (seen[k]) return; seen[k] = 1; out.push(t);
+  });
+  return out.slice(0, 40).join(' ');
+}
+function canvasOf(img, max) { var k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c; }
+
+// zip без сжатия (stored) с размерами в локальном заголовке — читается Android ZipInputStream
+var CRC = (function () { var t = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { var c = 0xFFFFFFFF; for (var i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zip(entries) {
+  var enc = new TextEncoder(), parts = [], central = [], off = 0;
+  entries.forEach(function (e) {
+    var name = enc.encode(e.name), data = typeof e.data === 'string' ? enc.encode(e.data) : e.data, crc = crc32(data);
+    var lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+    lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true);
+    parts.push(new Uint8Array(lh.buffer), name, data);
+    var ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+    ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true); ch.setUint32(42, off, true);
+    central.push(new Uint8Array(ch.buffer), name);
+    off += 30 + name.length + data.length;
+  });
+  var cdSize = central.reduce(function (s, p) { return s + p.length; }, 0), end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true); end.setUint32(12, cdSize, true); end.setUint32(16, off, true);
+  return new Blob(parts.concat(central, [new Uint8Array(end.buffer)]), { type: 'application/zip' });
+}
+
+$('go').onclick = async function () {
+  $('go').disabled = true; $('log').innerHTML = ''; prog(0);
+  try {
+    log('Читаю result.json…');
+    var d = JSON.parse(await jsonFile.text());
+    var onlyNew = $('onlyNew').checked && BUILTIN_LAST_ID, wantThumbs = $('thumbs').checked && files;
+    var authors = [], aidx = {}, m = [], photos = [];
+    (d.messages || []).forEach(function (x) {
+      if (x.type !== 'message') return;
+      if (onlyNew && x.id <= BUILTIN_LAST_ID) return;
+      var a = x.from || x.author || '—'; if (aidx[a] == null) { aidx[a] = authors.length; authors.push(a); }
+      var t = txt(x).trim(), k = KIND[x.media_type] || (!x.photo && x.file ? 'd' : '');
+      if (x.poll) t = (t + ' Опрос: ' + (x.poll.question || '')).trim();
+      var ph = x.photo ? 1 : 0;
+      if (!t && !ph && !k) return;
+      m.push([x.id, Math.floor((+x.date_unixtime - EPOCH) / 60), aidx[a], t, ph, x.reply_to_message_id || 0, k]);
+      if (ph) photos.push({ id: x.id, path: String(x.photo).replace(/\\/g, '/') });
+    });
+    log('Сообщений: ' + m.length + (onlyNew ? ' (новее встроенных)' : '') + ', с фото: ' + photos.length, 'ok');
+    if (!m.length) { log('Новых сообщений нет — обновлять нечего.', 'warn'); $('go').disabled = false; return; }
+    var thumbs = {}, hashes = {}, ocr = {}, done = 0, miss = 0, wantOcr = $('ocr').checked && files;
+    var sch = null;
+    if (wantOcr && photos.length) {
+      log('Загружаю модуль распознавания текста…');
+      try { sch = await ocrScheduler(3); log('Модуль распознавания готов.', 'ok'); } catch (e) { log('Распознавание отключено: ' + (e && e.message || e) + (SANDBOX || /Worker/.test(String(e)) ? ' — откройте скачанный файл двойным щелчком (адрес file:///…), во встроенном просмотре распознавание не работает.' : ' — проверьте интернет.'), 'warn'); sch = null; }
+    }
+    if ((wantThumbs || sch) && photos.length) {
+      log(sch ? 'Обрабатываю фото: миниатюры, отпечатки, распознавание текста…' : 'Делаю миниатюры и отпечатки фото…');
+      var pend = [], t0 = Date.now();
+      for (var i = 0; i < photos.length; i++) {
+        var f = files[photos[i].path];
+        if (!f) { miss++; continue; }
+        try {
+          var img = await loadImg(f);
+          if (wantThumbs) { thumbs[photos[i].id] = thumbOf(img, 160); hashes[photos[i].id] = hashOf(img); }
+          if (sch) { var cv = canvasOf(img, 1600); pend.push(sch.addJob('recognize', cv).then((function (id, c) { return function (r) { var t = cleanWords(r.data); if (t) ocr[id] = t; c.width = c.height = 0; }; })(photos[i].id, cv), function () { })); }
+          img.close && img.close(); done++;
+        } catch (e) { miss++; }
+        if (pend.length >= 6) { await Promise.all(pend); pend = []; }
+        if (i % 5 === 0) { prog(i / photos.length); $('stat').textContent = 'Фото ' + (i + 1) + ' из ' + photos.length + (sch ? ', с распознанным текстом: ' + Object.keys(ocr).length : '') + ' · прошло ' + Math.round((Date.now() - t0) / 60000) + ' мин'; await new Promise(function (r) { setTimeout(r, 0); }); }
+      }
+      await Promise.all(pend); if (sch) await sch.terminate();
+      if (sch) log('Текст распознан на ' + Object.keys(ocr).length + ' фото.', 'ok');
+      log('Миниатюр: ' + done + (miss ? ', не найдено/не открылось: ' + miss : ''), miss ? 'warn' : 'ok');
+    }
+    prog(1);
+    var meta = { name: d.name || '', chan: d.id, built: Math.floor(Date.now() / 1000), epoch: EPOCH, complete: true, first: m[0][1], last: m[m.length - 1][1], onlyNew: !!onlyNew };
+    var data = { meta: meta, authors: authors, m: m, thumbs: thumbs, hashes: hashes, ocr: ocr };
+    var man = { format: 'rci02-tg', version: 1, created: new Date().toISOString(), name: meta.name, messages: m.length, thumbs: Object.keys(thumbs).length, ocr: Object.keys(ocr).length };
+    var blob = zip([{ name: 'manifest.json', data: JSON.stringify(man) }, { name: 'db/telegram.json', data: JSON.stringify(data) }]);
+    var day = new Date().toISOString().slice(0, 10), a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'sluchai-' + day + '.zip'; document.body.appendChild(a); a.click(); a.remove();
+    log('Готово: sluchai-' + day + '.zip, ' + (blob.size / 1048576).toFixed(1) + ' МБ. Перенесите его на телефон и загрузите в разделе «📣 Случаи».', 'ok');
+  } catch (e) { log('Ошибка: ' + (e && e.message || e), 'warn'); }
+  $('go').disabled = false;
+};
+</script>
+</body>
+</html>
