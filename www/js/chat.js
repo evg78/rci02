@@ -1006,6 +1006,8 @@
     var conv = sc.conv, route = ncAny ? 'one' : routeOf(conv), qual = effQual(conv, q);
     if (!sc.docs.length || !sc.docs[0]) { RC.toast('В беседе нет доступных документов — добавьте документ (📎)', 3600); restore(q); return; }
     var ai = convAI(conv), prov = ai.prov, model = ai.model, manual = prov === 'manual';
+    // 1.70.1: выбран способ «Тест / Авто / Гонка / Совет» — он важнее «Через приложения ИИ» (раньше вопрос всё равно уходил в приложение Claude)
+    if (route !== 'one' && manual && nKeys() > 0) { manual = false; prov = ''; model = ''; }
     if (route !== 'one' && !manual) {
       var cands = candidates(conv, qual);
       if (!cands.length) { RC.confirm('Нет ИИ с ключом', 'Для режимов «Авто» и «Совет» нужен ключ хотя бы одного ИИ. Открыть настройки (раздел бесплатных ИИ)?', 'Настройки').then(function (ok) { if (ok) RC.go('set'); }); restore(q); return; }

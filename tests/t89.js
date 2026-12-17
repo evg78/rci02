@@ -51,6 +51,16 @@ let fails=0; const ok=(c,m)=>{ console.log((c?'  ok  ':'  FAIL ')+m); if(!c) fai
     s.value='__auto'; s.onchange(); await new Promise(r=>setTimeout(r,400)); return {c:c.join(','), o:o.join(','), cr, dr:RC.S.settings.defRoute, card:/Авто: любой работающий ИИ\./.test(document.body.textContent)}; });
   ok(r.c==='__probe,__auto,__race,__multi'&&r.o===r.c,'10) в обоих списках: Тест, Авто, Гонка, Совет: '+r.c);
   ok(r.cr==='race'&&r.dr==='auto'&&r.card,'11) выбор «Гонка» в чате и «Авто» в настройках работают: '+r.cr+', '+r.dr);
+  // 12) беседа «Через приложения ИИ» (Claude) + выбран способ «Гонка»/«Тест» → вопрос уходит ИИ по ключу, а не в приложение Claude
+  r=await page.evaluate(async()=>{ RC.S.settings.defRoute=''; RC.S.settings.probeAll=false; RC.go('chat'); await new Promise(r=>setTimeout(r,500));
+    const p=document.getElementById('c-prov'); p.value='manual'; p.onchange(); await new Promise(r=>setTimeout(r,300));
+    let man=0; RC.manualExchange=o=>{man++;return{promise:new Promise(()=>{}),cancel(){}};}; RC.native.launchApp=()=>{man+=100;};
+    const out=[];
+    for(const rt of ['race','probe','auto']){ const s=document.getElementById('c-route'); s.value=rt; s.onchange(); await new Promise(r=>setTimeout(r,300)); window.__log=[]; man=0;
+      document.getElementById('c-in').value='K36 '+rt; document.getElementById('c-send').click(); await new Promise(r=>setTimeout(r,2500)); RC.closeModal&&RC.closeModal();
+      out.push(rt+':'+window.__log.filter(x=>/^ask/.test(x)).join('+')+':man'+man); }
+    return out; });
+  ok(r.every(x=>/:ask (gemini|groq)/.test(x)&&/:man0$/.test(x)),'12) при «Через приложения» способы Гонка/Тест/Авто отправляют вопрос ИИ по ключу, приложение Claude не открывается: '+r.join(' | '));
   ok(!errs.length,'7) без ошибок JS: '+errs.slice(0,3).join(' | '));
   await br.close(); srv.close(); console.log(fails?('FAILED: '+fails):'ALL OK'); process.exit(fails?1:0);
 })();
