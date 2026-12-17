@@ -66,16 +66,34 @@
     });
   }
 
-  function snippet(text, terms) {
-    var low = text.toLowerCase(), best = -1, bl = 0;
-    terms.forEach(function (t) {
-      if (!t || t.length < 2) return;
-      var i = low.indexOf(t.toLowerCase());
-      if (i >= 0 && (best < 0 || i < best)) { best = i; bl = t.length; }
+  // 1.67: совпадение — целое слово/обозначение (C7 не находит C70, C17); сначала ищутся точные термины запроса, потом расширенные
+  var WCH = 'A-Za-z0-9\u0410-\u044f\u0401\u0451';
+  function reEsc(t) { return String(t).replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&'); }
+  function termRe(terms, flags) {
+    var ts = (terms || []).map(function (t) { return String(t || '').replace(/^[+\-=]+(?=[A-Za-z0-9])/, ''); }).filter(function (t, i, a) { return t.length >= 2 && a.indexOf(t) === i; });
+    if (!ts.length) return null;
+    ts.sort(function (a, b) { return b.length - a.length; });
+    return new RegExp('(^|[^' + WCH + '])(' + ts.map(reEsc).join('|') + ')(?![' + WCH + '])', flags || 'gi');
+  }
+  function snippet(text, terms, more) {
+    var best = -1, bl = 0;
+    [terms, more].forEach(function (ts) {
+      if (best >= 0 || !ts || !ts.length) return;
+      var re = termRe(ts, 'i'), m = re && re.exec(text);
+      if (m) { best = m.index + m[1].length; bl = m[2].length; }
     });
+    if (best < 0) {
+      var low = text.toLowerCase();
+      (terms || []).concat(more || []).forEach(function (t) { if (!t || t.length < 3) return; var i = low.indexOf(String(t).toLowerCase()); if (i >= 0 && (best < 0 || i < best)) { best = i; bl = t.length; } });
+    }
     if (best < 0) return text.replace(/\s+/g, ' ').slice(0, 140);
     var a = Math.max(0, best - 60), b = Math.min(text.length, best + bl + 90);
     return (a > 0 ? '…' : '') + text.slice(a, b).replace(/\s+/g, ' ') + (b < text.length ? '…' : '');
+  }
+  // подсветка найденного в уже экранированном тексте сниппета: <mark class="qhit">
+  function mark(html, terms) {
+    var re = termRe((terms || []).map(function (t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }));
+    return re ? String(html).replace(re, '$1<mark class="qhit">$2</mark>') : html;
   }
 
   // Основной поиск. opts: {extraWords: слова от ИИ-переписывания запроса, limit}
@@ -108,12 +126,12 @@
     });
     pq.direct.forEach(function (d) { scores[d.page - 1] = (scores[d.page - 1] || 0) + 100; (why[d.page - 1] = why[d.page - 1] || []).push(d.why); });
     var ids = Object.keys(scores).map(Number).sort(function (a, b) { return scores[b] - scores[a]; }).slice(0, opts.limit || 30);
-    var snipTerms = pq.terms.concat(pq.words, pq.expanded.slice(0, 6));
+    var snipTerms = pq.terms.concat(pq.words), snipMore = pq.expanded.slice(0, 6);
     var results = ids.map(function (i) {
       var pg = S.index.pages[i];
-      return { page: pg.n, printed: pg.printed, title: pg.title, score: scores[i], why: why[i] || [], snippet: snippet(pg.text, snipTerms) };
+      return { page: pg.n, printed: pg.printed, title: pg.title, score: scores[i], why: why[i] || [], snippet: snippet(pg.text, snipTerms, snipMore) };
     });
-    return { results: results, devices: devices, terms: pq.terms, parsed: pq };
+    return { results: results, devices: devices, terms: pq.terms, hlTerms: snipTerms, parsed: pq };
   }
 
   // Страницы, на которые ссылаются перекрёстные ссылки текста страницы: {page: count}
@@ -157,5 +175,5 @@
     return { pages: final, devices: r.devices, terms: r.terms, results: r.results, extra: extra };
   }
 
-  RC.Search = { build: build, search: search, retrieve: retrieve, crossRefs: crossRefs, snippet: snippet, REFRE: REFRE };
+  RC.Search = { build: build, search: search, retrieve: retrieve, crossRefs: crossRefs, snippet: snippet, mark: mark, termRe: termRe, REFRE: REFRE };
 })(window);

@@ -55,6 +55,16 @@
     },
     // Распознать готовое изображение (canvas/img/blob) — фото, снимок экрана
     image: function (src, lang) { return init(lang).then(function (w) { return w.recognize(src); }).then(function (r) { return (r && r.data && r.data.text) || ''; }); },
+    // 1.67.0: распознать с параметрами: opts.psm (6 — блок, 7 — одна строка, 11 — разреженный текст), opts.white — допустимые символы; → {text, conf}
+    image2: function (src, lang, opts) {
+      opts = opts || {};
+      return init(lang).then(function (w) {
+        var P = { tessedit_pageseg_mode: String(opts.psm || 6), tessedit_char_whitelist: opts.white || '', preserve_interword_spaces: '1' };
+        return w.setParameters(P).then(function () { return w.recognize(src); }).then(function (r) {
+          return w.setParameters({ tessedit_pageseg_mode: '3', tessedit_char_whitelist: '' }).then(function () { return { text: (r && r.data && r.data.text) || '', conf: (r && r.data && r.data.confidence) || 0 }; });
+        });
+      });
+    },
     terminate: function () { if (worker) { worker.terminate(); worker = null; loading = null; curLang = null; } }
   };
 })(window);

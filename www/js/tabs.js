@@ -88,20 +88,20 @@
     pre.then(function (ai) {
       if (job.cancelled || ai === null) { if (ai === null) out.innerHTML = '<div class="warnbox">Без согласия на передачу данных доступен только точный поиск.</div>'; return; }
       return Promise.all(docs.map(function (d) { return RC.getSearcher(d.id).then(function (Sx) { return { d: d, S: Sx }; }); })).then(function (arr) {
-        var res = [], devices = [], terms = [], missing = [];
+        var res = [], devices = [], terms = [], hlT = [], missing = [];
         arr.forEach(function (x) {
           if (!x.S) { missing.push(x.d.name); return; }
           var r = RC.Search.search(x.S, q, { limit: 30, extraWords: ai.keywords.join(' ') });
           r.results.forEach(function (it) { it.doc = x.d; res.push(it); });
           r.devices.forEach(function (dv) { dv.doc = x.d; devices.push(dv); });
-          terms = terms.concat(r.terms);
+          terms = terms.concat(r.terms); hlT = hlT.concat(r.hlTerms || r.terms);
           // страницы, предложенные ИИ по оглавлению, но не найденные текстовым поиском
           if (docs.length === 1) ai.pages.forEach(function (p) {
             if (!r.results.some(function (it) { return it.page === p; }) && x.S.index.pages[p - 1]) { var pg = x.S.index.pages[p - 1]; res.push({ doc: x.d, page: p, printed: pg.printed, title: pg.title, score: 0.5, why: ['предложено ИИ по оглавлению'], snippet: RC.Search.snippet(pg.text, ai.keywords) }); }
           });
         });
         res.sort(function (a, b) { return b.score - a.score; });
-        SS.last = { q: SS.q, results: res.slice(0, 40), devices: devices, terms: terms.concat(ai.keywords), keywords: ai.keywords, note: note, missing: missing };
+        SS.last = { q: SS.q, results: res.slice(0, 40), devices: devices, terms: terms.concat(ai.keywords), hl: hlT.concat(ai.keywords), keywords: ai.keywords, note: note, missing: missing };
         renderResults(SS.last);
       });
     }).catch(function (e) { if (!job.cancelled) out.innerHTML = '<div class="warnbox">Ошибка поиска: ' + esc(e.message || e) + '</div>'; });
@@ -139,7 +139,7 @@
         var sk = r.doc.id + ':' + r.page, seen = R.seen && R.seen[sk];
         h += '<div class="item tap' + (seen ? ' seen' : '') + '" data-d="' + r.doc.id + '" data-p="' + r.page + '"><div class="pgn chip" style="min-width:56px;text-align:center">стр. ' + r.page + '</div><div style="flex:1;min-width:0"><div class="t">' + (seen ? '<span class="seenmk">👁 </span>' : '') + (r.printed ? esc(r.printed) + ' · ' : '') + esc(r.title || 'без названия') + '</div>' +
           (S.docs.length > 1 ? '<div class="small muted">' + esc(r.doc.name) + '</div>' : '') +
-          '<div class="sn">' + RC.accent(esc(r.snippet)) + '</div>' + (r.why.length ? '<div class="small muted">' + esc(r.why.join('; ')) + '</div>' : '') + '</div></div>';
+          '<div class="sn">' + RC.accent(RC.Search.mark(esc(r.snippet), R.hl || R.terms)) + '</div>' + (r.why.length ? '<div class="small muted">' + esc(r.why.join('; ')) + '</div>' : '') + '</div></div>';
       });
       h += '</div>';
     }
@@ -384,7 +384,8 @@
     function customHost() { return RC.AI.customHostOf(st.customBase); }
     function customCard() {
       var host = customHost(), okH = host && RC.native.hostAllowed(host);
-      return '<label class="f">Адрес сервера (https, до «/v1»; для Ollama на этом телефоне — http://127.0.0.1:11434/v1)</label><input type="text" id="cu-base" value="' + esc(st.customBase || '') + '" placeholder="https://api.example.com/v1" autocapitalize="off" spellcheck="false">' +
+      return '<div class="small" style="margin:4px 0 2px"><b>🏠 Локальный ИИ — быстрый выбор:</b></div><div class="row wrap" style="gap:6px">' + RC.AIPlus.LOCAL.map(function (x, i) { return '<button class="small" data-lp="' + i + '">' + esc(x.n) + '</button>'; }).join('') + '</div>' +
+        '<label class="f">Адрес сервера (https, до «/v1»; для локального ИИ — http://127.0.0.1:11434/v1 на телефоне или http://192.168.x.x:порт/v1 на ПК в сети)</label><input type="text" id="cu-base" value="' + esc(st.customBase || '') + '" placeholder="https://api.example.com/v1" autocapitalize="off" spellcheck="false">' +
         '<div class="row wrap" style="margin-top:8px"><button class="pri" id="cu-ok">Подтвердить адрес</button>' + (okH ? '<button id="cu-forget">Отозвать подтверждение</button>' : '') + '</div>' +
         '<div class="' + (okH ? 'okbox' : 'warnbox') + '" id="cu-state" style="margin-top:8px">' + (okH ? '✓ Сервер ' + esc(host) + ' подтверждён вами на этом устройстве: ключ и запросы уходят только на него.' : 'Адрес не подтверждён: пока вы не подтвердите его в окне Android, ключ и запросы на этот сервер не отправляются. Подтверждение хранится только на этом устройстве (при переносе данных на другое устройство его нужно дать заново).') + '</div>' +
         '<label class="f">Модель (идентификатор у вашего сервера)</label><input type="text" id="m-cus" value="' + esc(st.model.custom || '') + '" placeholder="например, @cf/meta/llama-3.3-70b-instruct-fp8-fast" autocapitalize="off" spellcheck="false">';
@@ -407,7 +408,7 @@
     }
     var h = '<div class="card"><h3 style="margin-top:0">Искусственный интеллект</h3>' +
       '<label class="f">Провайдер ИИ</label><select id="p-sel">' + RC.AI.ORDER.map(function (k) { var pv = RC.AI.PROVIDERS[k]; return '<option value="' + k + '"' + (k === prov ? ' selected' : '') + '>' + esc(pv.name) + (pv.exp ? ' (экспериментально)' : '') + (pv.kind !== 'manual' && RC.getKey(k) ? ' ✓' : '') + '</option>'; }).join('') + '</select>' +
-      '<div class="row wrap" style="margin-top:8px"><button id="p-hc">🩺 Проверить и починить все ИИ</button></div>' +
+      '<div class="row wrap" style="margin-top:8px"><button id="p-hc">🩺 Проверить и починить все ИИ</button><button id="p-disc">🔎 Найти и добавить ИИ</button></div>' +
       (RC.AI.PROVIDERS[prov].note ? '<div class="' + (RC.AI.PROVIDERS[prov].exp ? 'warnbox' : 'small muted') + '" style="margin-top:8px">' + esc(RC.AI.PROVIDERS[prov].note) + '</div>' : '') +
       (prov === 'claude' ? claudeCard() : '') + agentCard() + (isManual ? manualCard() : '') + (isCustom ? customCard() : '') + '<div' + (isManual ? ' hidden' : '') + '>' +
       '<div class="small muted" style="margin:6px 0">Подключение по <b>ключу API</b> (подписки ChatGPT, Gemini и Claude API-доступа не дают; вход в консоль провайдера выполняется в браузере, пароль в приложение не вводится и им не запрашивается). Смена провайдера не затрагивает документы, историю и избранное.</div>' +
@@ -463,6 +464,7 @@
     h += '<div class="card"><h3 style="margin-top:0">Контекст для ИИ</h3>' +
       '<label class="f">Страниц в запросе (макс.)</label><select id="o-pages">' + [3, 4, 6, 8, 12].map(function (n) { return '<option' + (st.maxPages === n ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select>' +
       '<label class="f">Лимит текста, символов</label><select id="o-chars">' + [12000, 30000, 60000, 100000, 150000].map(function (n) { return '<option value="' + n + '"' + (st.maxChars === n ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select>' +
+      '<label class="f" style="margin-top:12px">📷 Поиск по фото: нечёткие надписи</label><select id="o-ocrai"><option value="auto"' + ((st.ocrAI || 'auto') === 'auto' ? ' selected' : '') + '>Если офлайн-распознавание не уверено — сразу через ИИ с фото</option><option value="ask"' + (st.ocrAI === 'ask' ? ' selected' : '') + '>Показать распознанное, ИИ — по кнопке</option><option value="off"' + (st.ocrAI === 'off' ? ' selected' : '') + '>Только офлайн (фото не уходит в интернет)</option></select><div class="small muted">ИИ с фото: Gemini, GPT, Claude, Grok или OpenRouter с vision-моделью. Отправляется только выделенный фрагмент снимка.</div>' +
       '<label class="row" style="margin-top:12px"><input type="checkbox" id="o-img"' + (st.useImages ? ' checked' : '') + '> <span>Отправлять изображения 2 главных страниц (нужна модель с поддержкой изображений; увеличивает трафик и стоимость)</span></label>' +
       '<label class="row" style="margin-top:8px"><input type="checkbox" id="o-plan"' + (st.planner ? ' checked' : '') + '> <span>Предварительный выбор страниц ИИ по оглавлению (точнее, но +1 запрос; передаётся оглавление)</span></label></div>';
 
@@ -521,6 +523,7 @@
       });
     }
     var phc = $('#p-hc', view); if (phc) phc.onclick = function () { RC.AIPlus.healthCheck(); };
+    var pds = $('#p-disc', view); if (pds) pds.onclick = function () { RC.AIPlus.discover(); };
       $('#p-sel', view).onchange = function () { st.provider = this.value; RC.saveSettings(); (S.tab === 'set' && RC.go('set', true)); };
     if (isManual) {
       $('#w-site', view).onchange = function () { st.model.manual = this.value; RC.saveSettings(); };
@@ -624,6 +627,7 @@
     if (isCustom) {
       var cuB = $('#cu-base', view);
       cuB.onchange = function () { st.customBase = this.value.trim().replace(/\/+$/, ''); RC.saveSettings(); };
+      [].forEach.call(view.querySelectorAll('[data-lp]'), function (b) { b.onclick = function () { var x = RC.AIPlus.LOCAL[+b.getAttribute('data-lp')]; cuB.value = x.u; st.customBase = x.u.replace(/\/+$/, ''); if (x.m && !st.model.custom) st.model.custom = x.m; RC.saveSettings(); RC.toast(x.tip, 6000); if (/x\.x/.test(x.u)) { cuB.focus(); try { cuB.setSelectionRange(x.u.indexOf('x.x'), x.u.indexOf('x.x') + 3); } catch (e) { } } }; });
       $('#cu-ok', view).onclick = function () {
         var v = cuB.value.trim().replace(/\/+$/, '');
         var hn = RC.AI.customHostOf(v);
@@ -644,7 +648,7 @@
       RC.confirm('Открыть страницу ключей?', 'Откроется браузер: ' + url + '. Войдите в аккаунт ' + provName(prov) + ', создайте ключ API, скопируйте его и вернитесь в приложение, чтобы вставить ключ.', 'Открыть').then(function (ok) { if (ok && !RC.native.openUrl(url)) RC.toast('Не удалось открыть браузер. Откройте адрес вручную: ' + url, 5000); });
     };
     $('#k-save', view).onclick = function () {
-      var k = $('#k-in').value.trim(); if (!k && isCustom && RC.AI.isLoopback(customHost())) k = 'ollama'; if (!k && RC.AI.PROVIDERS[prov].noKey) k = 'anon'; // сервис работает без ключа (анонимный лимит) // локальному серверу ключ не нужен — подставляется условный
+      var k = $('#k-in').value.trim(); if (!k && isCustom && RC.AI.isLocalHost(customHost())) k = 'ollama'; if (!k && RC.AI.PROVIDERS[prov].noKey) k = 'anon'; // сервис работает без ключа (анонимный лимит) // локальному серверу ключ не нужен — подставляется условный
       if (!k) { say('Введите ключ.', 'bad'); return; }
       var pv = RC.AI.PROVIDERS[prov];
       if (isCustom) {
@@ -686,6 +690,7 @@
     $('#o-pages', view).onchange = function () { st.maxPages = +this.value; RC.saveSettings(); };
     $('#o-chars', view).onchange = function () { st.maxChars = +this.value; RC.saveSettings(); };
     $('#o-img', view).onchange = function () { st.useImages = this.checked; RC.saveSettings(); };
+    if ($('#o-ocrai', view)) $('#o-ocrai', view).onchange = function () { st.ocrAI = this.value; RC.saveSettings(); };
     $('#o-plan', view).onchange = function () { st.planner = this.checked; RC.saveSettings(); };
     $('#o-consent', view).onchange = function () { var on = this.checked; st.consentBy = st.consentBy || {}; st.consentBy[prov] = on; if (!on && (prov === 'gemini' || prov === 'openai' || prov === 'claude')) st.consent = false; RC.saveSettings(); };
     [].forEach.call(view.querySelectorAll('[data-v]'), function (b) { b.onclick = function () { st.viewer = b.getAttribute('data-v'); RC.saveSettings(); (S.tab === 'set' && RC.go('set', true)); }; });

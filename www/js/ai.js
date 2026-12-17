@@ -59,7 +59,7 @@
     hyperbolic: { name: 'Hyperbolic', kind: 'oai', base: 'https://api.hyperbolic.xyz/v1/', keyUrl: 'https://app.hyperbolic.xyz/settings', billUrl: 'https://app.hyperbolic.xyz/billing', host: 'api.hyperbolic.xyz', vision: false, exp: true,
       note: 'Платный сервис с открытыми моделями. Подключение с реальным ключом не проверялось.' },
     custom: { name: '➕ Свой сервер (OpenAI-совместимый)', kind: 'oai', keyUrl: '', billUrl: '', vision: false, exp: true, custom: true,
-      note: 'Любой сервис с OpenAI-совместимым API по протоколу https (например, Cloudflare Workers AI, корпоративный шлюз). Исключение: сервер на самом телефоне (Ollama в Termux) можно указать по http — только адреса http://127.0.0.1:порт/v1 и http://localhost:порт/v1; такие данные не покидают телефон. Укажите адрес до «/v1», ключ (для Ollama подойдёт любой, например ollama) и модель. Адрес нужно подтвердить: ключ и запросы будут уходить только на него.' },
+      note: 'Любой сервис с OpenAI-совместимым API по протоколу https (например, Cloudflare Workers AI, корпоративный шлюз). 🏠 Локальный ИИ: по http можно указать сервер на самом телефоне (Ollama в Termux: http://127.0.0.1:11434/v1) или компьютер в вашей сети Wi-Fi/LAN (Ollama — :11434/v1, LM Studio — :1234/v1, llama.cpp — :8080/v1; адреса 192.168.x.x, 10.x.x.x, 172.16–31.x.x); такие данные не уходят в интернет. Укажите адрес до «/v1», ключ (для Ollama подойдёт любой, например ollama) и модель. Адрес нужно подтвердить: ключ и запросы будут уходить только на него.' },
     manual: { name: '📱 Через приложения ИИ на телефоне (по подписке, без ключа)', kind: 'manual', host: '', vision: true,
       note: 'Без ключа API: приложение готовит запрос по схеме и передаёт его в установленное на телефоне приложение ChatGPT / Claude / Gemini (вы там уже вошли в свой аккаунт). Ответ вы копируете и возвращаете в беседу кнопкой «Вставить ответ».' }
   };
@@ -444,7 +444,10 @@
     // адрес самого телефона: http для него допустим (трафик не выходит в сеть)
     isLoopback: function (h) { h = String(h || '').toLowerCase(); return h === '127.0.0.1' || h === 'localhost'; },
     // имя узла «своего сервера», если адрес допустим: https для любого, http — только для адреса самого телефона; иначе ''
-    customHostOf: function (base) { try { var u = new URL(base || ''); return (u.protocol === 'https:' || (u.protocol === 'http:' && AI.isLoopback(u.hostname))) ? u.hostname : ''; } catch (e) { return ''; } },
+    // 1.67: адрес в домашней/заводской сети (ПК с Ollama, LM Studio, llama.cpp): 10.x, 172.16–31.x, 192.168.x
+    isLan: function (h) { return /^(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}$/.test(String(h || '')); },
+    isLocalHost: function (h) { return AI.isLoopback(h) || AI.isLan(h); },
+    customHostOf: function (base) { try { var u = new URL(base || ''); return (u.protocol === 'https:' || (u.protocol === 'http:' && AI.isLocalHost(u.hostname))) ? u.hostname : ''; } catch (e) { return ''; } },
     // ждёт возвращения сети / открытия приложения, но не дольше ms
     waitOnline: function (ms) {
       return new Promise(function (res) {

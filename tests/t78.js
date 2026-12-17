@@ -52,14 +52,14 @@ let fails=0; const ok=(c,m)=>{ console.log((c?'  ok  ':'  FAIL ')+m); if(!c) fai
     return {th, tab:RC.S.tab, n:(L||{}).n, t:(L||{}).t||''}; });
   ok(r.th===1&&r.tab==='chat'&&r.n>=1&&/Что на фото и что с этим делать ткачу/.test(r.t),'9) «Ткач»: 📷 → «Спросить ИИ» — вопрос и фото ушли ИИ');
   // 10) поиск по фото (офлайн OCR): справочник ошибок
-  r=await page.evaluate(async()=>{ RC.Attach.ocr=()=>Promise.resolve('4612 SIKLIK TAHRIKI : HATALI GIRIS\n(050)'); const E=RC.Errors; if(E&&E.state) E.state.src='builtin'; RC.go('errs'); await new Promise(r=>setTimeout(r,400));
+  r=await page.evaluate(async()=>{ RC.Attach.ocrBest=()=>Promise.resolve({text:'4612 SIKLIK TAHRIKI : HATALI GIRIS\n(050)',sure:false}); const E=RC.Errors; if(E&&E.state) E.state.src='builtin'; RC.go('errs'); await new Promise(r=>setTimeout(r,400));
     const b=document.getElementById('eb-pic')||document.getElementById('e-pic'); b.click(); await new Promise(r=>setTimeout(r,600));
     return {q:(document.getElementById('eb-q')||document.getElementById('e-q')).value, v:document.getElementById('view').innerText}; });
   ok(r.q==='4612'&&/ПЕРЕД/.test(r.v),'10) «Ошибки» 📷: номер с фото → поиск «'+r.q+'» (передача данных регулятора)');
   r=await page.evaluate(()=>({a:RC.Attach.queryFrom('MLC:50:110 POWER CABINET','codes'), b:RC.Attach.queryFrom('Relay K42 and fuse -F12 on X100','')}));
   ok(r.a==='MLC:50:110'&&/K42/.test(r.b)&&/F12/.test(r.b),'11) из текста фото — запрос: «'+r.a+'», «'+r.b+'»');
   // 12) «Поиск» 📷
-  r=await page.evaluate(async()=>{ RC.Attach.ocr=()=>Promise.resolve('Fuse F12 relay K42'); RC.go('search'); await new Promise(r=>setTimeout(r,400)); const b=document.getElementById('s-pic'); if(!b) return {no:1}; b.click(); await new Promise(r=>setTimeout(r,800)); return {q:document.getElementById('s-q').value}; });
+  r=await page.evaluate(async()=>{ RC.Attach.ocrBest=()=>Promise.resolve({text:'Fuse F12 relay K42',sure:true}); RC.go('search'); await new Promise(r=>setTimeout(r,400)); const b=document.getElementById('s-pic'); if(!b) return {no:1}; b.click(); await new Promise(r=>setTimeout(r,800)); return {q:document.getElementById('s-q').value}; });
   ok(!r.no&&/F12/.test(r.q)&&/K42/.test(r.q),'12) «Поиск» 📷: текст с фото в строке поиска «'+r.q+'»');
   // 13) настоящий OCR на телефоне (Tesseract) — снимок с номером
   const fx=require('fs').readFileSync(__dirname+'/fx_4612.jpg').toString('base64');

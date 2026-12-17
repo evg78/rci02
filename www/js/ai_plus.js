@@ -132,7 +132,7 @@
       list.push({ p: p, m: st.model && st.model[p] || '', st: 'wait' });
     });
     if (!list.length) { RC.toast('Нет подключённых ИИ — добавьте ключ в Настройках', 3000); return; }
-    var b = RC.modal('<h3 style="margin:0 0 6px">🩺 Проверка и ремонт ИИ</h3><div class="small muted" style="margin-bottom:8px">Каждому подключённому ИИ отправляется короткий вопрос «ОК?» (документы не отправляются). Если модель удалена или отвечает пусто — приложение само подберёт рабочую модель этого сервиса (сначала бесплатные) и сохранит её. Время ответа и сбои запоминаются: в режимах «Авто», «Гонка» и «Совет» рабочие ИИ идут первыми.</div><div id="hc-list"></div><div class="small muted" id="hc-sum" style="margin-top:6px"></div><div class="row" style="margin-top:10px"><button id="hc-rst" class="small">Сбросить статистику</button><span class="sp"></span><button id="hc-no">Закрыть</button></div>');
+    var b = RC.modal('<h3 style="margin:0 0 6px">🩺 Проверка и ремонт ИИ</h3><div class="small muted" style="margin-bottom:8px">Каждому подключённому ИИ отправляется короткий вопрос «ОК?» (документы не отправляются). Если модель удалена или отвечает пусто — приложение само подберёт рабочую модель этого сервиса (сначала бесплатные) и сохранит её. Время ответа и сбои запоминаются: в режимах «Авто», «Гонка» и «Совет» рабочие ИИ идут первыми.</div><div id="hc-list"></div><div class="small muted" id="hc-sum" style="margin-top:6px"></div><div class="row wrap" style="margin-top:10px;gap:6px"><button id="hc-rst" class="small">Сбросить статистику</button><button id="hc-disc" class="small">🔎 Найти и добавить ИИ</button><span class="sp"></span><button id="hc-no">Закрыть</button></div>');
     function draw() {
       if (!document.body.contains(b)) return;
       var H = RC.AI.health();
@@ -145,6 +145,7 @@
     }
     draw();
     b.querySelector('#hc-no').onclick = RC.closeModal;
+    b.querySelector('#hc-disc').onclick = function () { RC.closeModal(); P.discover(); };
     b.querySelector('#hc-rst').onclick = function () { RC.AI.healthReset(); RC.toast('Статистика сброшена'); draw(); };
     function tryAlternatives(c, firstErr) {
       c.note = 'подбираю модель…'; draw();
@@ -177,5 +178,77 @@
         c.st = 'err'; c.err = w;
       }).then(draw, draw);
     });
+  };
+
+  /* ---------- 1.67: 🔎 найти и добавить ИИ (бесплатные сервисы, бесплатные модели, локальные ИИ) ---------- */
+  P.LOCAL = [
+    { n: '📱 Ollama на этом телефоне', u: 'http://127.0.0.1:11434/v1', m: 'qwen2.5:3b', tip: 'Ollama в Termux: pkg install ollama → ollama serve & → ollama pull qwen2.5:3b. Затем «Подтвердить адрес» и «Сохранить» (ключ не нужен).' },
+    { n: '💻 Ollama на ПК в сети', u: 'http://192.168.x.x:11434/v1', m: '', tip: 'Впишите IP компьютера вместо x.x. На ПК: переменная OLLAMA_HOST=0.0.0.0 и разрешите порт 11434 в брандмауэре.' },
+    { n: '💻 LM Studio на ПК', u: 'http://192.168.x.x:1234/v1', m: '', tip: 'Впишите IP компьютера вместо x.x. В LM Studio: Developer → Start Server, включите «Serve on Local Network».' },
+    { n: '🦙 llama.cpp server', u: 'http://127.0.0.1:8080/v1', m: '', tip: 'llama-server -m модель.gguf --host 0.0.0.0 --port 8080 (на телефоне в Termux — адрес 127.0.0.1, на ПК — его IP).' }
+  ];
+  function isFreeModel(p, x) { return x.free || /:free$/.test(x.id) || (p === 'gemini' && /flash|gemma/i.test(x.id) && !/image|tts|audio|live|embed|preview-tts/i.test(x.id)) || (p === 'groq' || p === 'cerebras' || p === 'sambanova' || p === 'github' || p === 'nvidia' || p === 'mistral' || p === 'zhipu' && /flash/i.test(x.id)); }
+  function connectNoKey(p, note) {
+    var st = RC.S.settings;
+    note('получаю список моделей…');
+    return RC.AI.listModels(p, '').then(function (ms) {
+      var cand = (ms || []).filter(function (x) { return isFreeModel(p, x) || RC.AI.PROVIDERS[p].noKey; }).slice(0, 5), i = 0;
+      if (!cand.length) throw new Error('у сервиса нет доступных бесплатных моделей');
+      function next() {
+        if (i >= cand.length) throw new Error('ни одна модель не ответила');
+        var m = cand[i++].id; note('пробую ' + m + '…');
+        return ping(p, m).then(function () { return m; }, function (e) { if (e && e.kind === 'network') throw e; return next(); });
+      }
+      return next();
+    }).then(function (m) {
+      RC.native.secureSet('key_' + p, 'anon'); st.model = st.model || {}; st.model[p] = m; st['nk_' + p] = 1;
+      var fb = st.fallback = st.fallback || { on: false, list: [] }; if (fb.list && fb.list.indexOf(p) < 0) fb.list.push(p);
+      RC.saveSettings(); return m;
+    });
+  }
+  // сервисы с бесплатным уровнем по ключу (условия — в описании каждого сервиса в Настройках)
+  var FREEKEY = ['gemini', 'groq', 'cerebras', 'sambanova', 'nvidia', 'openrouter', 'mistral', 'github', 'zhipu', 'cloudflare', 'cohere', 'huggingface'];
+  P.discover = function () {
+    var P0 = RC.AI.PROVIDERS, st = RC.S.settings, ORD = RC.AI.ORDER || Object.keys(P0);
+    var nokey = ORD.filter(function (p) { return P0[p] && P0[p].noKey && !RC.getKey(p); });
+    var freeKey = ORD.filter(function (p) { var c = P0[p]; return c && !c.noKey && !c.custom && c.kind !== 'manual' && !RC.getKey(p) && FREEKEY.indexOf(p) >= 0; });
+    var conn = ORD.filter(function (p) { var c = P0[p]; return c && c.kind !== 'manual' && c.kind !== 'pplx' && !c.noList && !c.custom && RC.getKey(p); });
+    var b = RC.modal('<h3 style="margin:0 0 6px">🔎 Найти и добавить ИИ</h3><div class="small muted" style="margin-bottom:8px">Бесплатные сервисы и модели, локальные ИИ. Перед добавлением каждая модель проверяется коротким вопросом «ОК?».</div>' +
+      '<div class="card"><b>🆓 Без ключа — подключить в одно касание</b>' + (nokey.length ? nokey.map(function (p) { return '<div class="item" style="gap:8px"><span style="flex:1;min-width:0">' + esc(pname(p)) + '<br><span class="small muted" id="dn-' + p + '">' + esc(String(P0[p].note || '').slice(0, 140)) + '</span></span><button class="small pri" data-nk="' + p + '">Подключить</button></div>'; }).join('') : '<div class="small muted">Все сервисы без ключа уже подключены.</div>') + '</div>' +
+      '<div class="card"><b>🆓 Бесплатные модели в ваших сервисах</b><div class="small muted">Подключено сервисов с ключом: ' + conn.length + '.</div><div id="ds-free"></div>' + (conn.length ? '<button class="small" id="ds-load" style="margin-top:6px">Показать бесплатные модели</button>' : '') + '</div>' +
+      '<div class="card"><b>🔑 Бесплатные сервисы — нужен бесплатный ключ</b>' + (freeKey.length ? freeKey.map(function (p) { return '<div class="item" style="gap:8px"><span style="flex:1;min-width:0">' + esc(pname(p)) + '<br><span class="small muted">' + esc(String(P0[p].note || '').slice(0, 160)) + '</span></span><button class="small" data-fk="' + p + '">Получить ключ</button></div>'; }).join('') : '<div class="small muted">Все бесплатные сервисы уже подключены.</div>') + '</div>' +
+      '<div class="card"><b>🏠 Локальные ИИ (без интернета)</b><div class="small muted">OpenAI-совместимый сервер на телефоне (Termux) или на компьютере в вашей сети. Документы не уходят в интернет.</div>' + P.LOCAL.map(function (x, i) { return '<div class="item" style="gap:8px"><span style="flex:1;min-width:0">' + esc(x.n) + '<br><span class="small muted">' + esc(x.u) + '</span></span><button class="small" data-lc="' + i + '">Настроить</button></div>'; }).join('') +
+      '<div class="small" style="margin-top:6px"><b>📱 Gemini Nano (AICore, встроен в телефон):</b> для него нужна библиотека Google ML Kit GenAI, в этой сборке её пока нет. Сейчас локально работают Ollama, LM Studio и llama.cpp (на телефоне в Termux или на ПК в сети).</div></div>' +
+      '<div class="row" style="margin-top:8px"><span class="sp"></span><button id="ds-no">Закрыть</button></div>');
+    b.querySelector('#ds-no').onclick = RC.closeModal;
+    [].forEach.call(b.querySelectorAll('[data-nk]'), function (btn) {
+      btn.onclick = function () {
+        var p = btn.getAttribute('data-nk'), nt = b.querySelector('#dn-' + p); btn.disabled = true;
+        RC.ensureConsent(p, 'короткий проверочный вопрос.').then(function (ok) {
+          if (!ok) { btn.disabled = false; return; }
+          connectNoKey(p, function (t) { nt.textContent = t; }).then(function (m) { nt.innerHTML = '✅ подключено, модель <b>' + esc(m) + '</b>'; btn.textContent = '✓'; }, function (e) { var w = why(e); nt.textContent = '❌ ' + w.r + (w.fix ? ' — ' + w.fix : ''); btn.disabled = false; });
+        });
+      };
+    });
+    [].forEach.call(b.querySelectorAll('[data-fk]'), function (btn) { btn.onclick = function () { var p = btn.getAttribute('data-fk'); RC.closeModal(); st.provider = p; RC.saveSettings(); RC.go('set', true); setTimeout(function () { var k = document.getElementById('k-in'); if (k) { k.scrollIntoView({ block: 'center' }); } RC.toast('Нажмите «Получить ключ», создайте ключ на сайте и вставьте его сюда', 5000); }, 200); }; });
+    [].forEach.call(b.querySelectorAll('[data-lc]'), function (btn) { btn.onclick = function () { var x = P.LOCAL[+btn.getAttribute('data-lc')]; RC.closeModal(); st.provider = 'custom'; st.customBase = x.u; st.model = st.model || {}; if (x.m && !st.model.custom) st.model.custom = x.m; RC.saveSettings(); RC.go('set', true); setTimeout(function () { var k = document.getElementById('cu-base'); if (k) { k.scrollIntoView({ block: 'center' }); k.focus(); } RC.toast(x.tip, 7000); }, 200); }; });
+    var ld = b.querySelector('#ds-load');
+    if (ld) ld.onclick = function () {
+      ld.disabled = true; var box = b.querySelector('#ds-free'); box.innerHTML = '<div class="small muted">Загружаю списки моделей…</div>';
+      Promise.all(conn.map(function (p) { return RC.AI.listModels(p, RC.getKey(p)).then(function (ms) { return { p: p, ms: (ms || []).filter(function (x) { return isFreeModel(p, x) && x.id !== (st.model && st.model[p]); }).slice(0, 8) }; }, function (e) { return { p: p, err: why(e) }; }); })).then(function (rs) {
+        var h = rs.map(function (r) {
+          if (r.err) return '<div class="small"><b>' + esc(pname(r.p)) + ':</b> ' + esc(r.err.r) + '</div>';
+          if (!r.ms.length) return '<div class="small"><b>' + esc(pname(r.p)) + ':</b> других бесплатных моделей нет</div>';
+          return '<div class="small" style="margin-top:6px"><b>' + esc(pname(r.p)) + '</b> (сейчас: ' + esc(st.model && st.model[r.p] || '—') + ')</div>' + r.ms.map(function (x) { return '<div class="item" style="gap:8px;padding:4px 0"><span style="flex:1;min-width:0;word-break:break-all" class="small">' + esc(x.id) + '</span><button class="small" data-fm="' + esc(r.p) + '|' + esc(x.id) + '">Проверить и выбрать</button></div>'; }).join('');
+        }).join('');
+        box.innerHTML = h || '<div class="small muted">Ничего не найдено.</div>';
+        [].forEach.call(box.querySelectorAll('[data-fm]'), function (btn) {
+          btn.onclick = function () {
+            var v = btn.getAttribute('data-fm'), k = v.indexOf('|'), p = v.slice(0, k), m = v.slice(k + 1); btn.disabled = true; btn.textContent = '⏳';
+            ping(p, m).then(function () { st.model[p] = m; RC.saveSettings(); btn.textContent = '✅ выбрана'; }, function (e) { var w = why(e); btn.textContent = '❌ ' + w.r.slice(0, 40); });
+          };
+        });
+      });
+    };
   };
 })(window);

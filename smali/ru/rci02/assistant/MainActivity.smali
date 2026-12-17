@@ -3936,6 +3936,14 @@
 
     move-result v0
 
+    if-nez v0, :cond_12
+
+    const-string v0, "(10\\.\\d{1,3}|192\\.168|172\\.(1[6-9]|2\\d|3[01]))\\.\\d{1,3}\\.\\d{1,3}"
+
+    invoke-virtual {p0, v0}, Ljava/lang/String;->matches(Ljava/lang/String;)Z
+
+    move-result v0
+
     if-eqz v0, :cond_14
 
     :cond_12

@@ -79,10 +79,73 @@
     x.putImageData(d, 0, 0); return c;
   }
   AT.prep = prep;
-  // офлайн OCR снимка (или выделенной области) → текст
-  AT.ocr = function (pic, r) {
-    if (!RC.OCR || !pic || !pic.cv) return Promise.resolve('');
-    return RC.OCR.image(prep(pic.cv, r), 'eng+rus').then(function (t) { return String(t || '').replace(/[ \t]+/g, ' ').trim(); });
+  // 1.67: бинаризация под крупный жирный текст табличек: тёмные штрихи по перцентилю, высота строки ≈ 60 px, белые поля
+  function prepBin(cv, r, pct) {
+    var sx = r.x * cv.width, sy = r.y * cv.height, sw = Math.max(8, r.w * cv.width), sh = Math.max(8, r.h * cv.height);
+    var k = Math.max(0.25, Math.min(3, 120 / sh)), W = Math.max(8, Math.round(sw * k)), H = Math.max(8, Math.round(sh * k)), pad = 20;
+    var c = document.createElement('canvas'); c.width = W + 2 * pad; c.height = H + 2 * pad;
+    var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(cv, sx, sy, sw, sh, pad, pad, W, H);
+    var d = x.getImageData(pad, pad, W, H), a = d.data, hist = [], i, n = W * H, acc = 0, th = 0;
+    for (i = 0; i < 256; i++) hist[i] = 0;
+    for (i = 0; i < a.length; i += 4) hist[Math.round(0.3 * a[i] + 0.59 * a[i + 1] + 0.11 * a[i + 2])]++;
+    for (; th < 255 && (acc += hist[th]) < n * pct; th++);
+    for (i = 0; i < a.length; i += 4) { var v = (0.3 * a[i] + 0.59 * a[i + 1] + 0.11 * a[i + 2]) <= th ? 0 : 255; a[i] = a[i + 1] = a[i + 2] = v; }
+    x.putImageData(d, pad, pad); return c;
+  }
+  var DESIG = /[+=\-]?[A-Z]{1,3}\d{1,4}(?:[.:\/-][A-Z0-9]{1,8}){0,2}(?![A-Za-z0-9])/g;
+  function score(t, conf) { var m = String(t || '').match(DESIG) || []; return m.filter(function (z) { return z.replace(/^[+=\-]/, '').length >= 3; }).length * 30 + (conf || 0) / 4 + Math.min(10, String(t || '').replace(/[^A-Za-z0-9]/g, '').length); }
+  // офлайн OCR снимка (или выделенной области) → текст; несколько проходов, лучший — по обозначениям и уверенности
+  AT.ocrBest = function (pic, r) {
+    if (!RC.OCR || !pic || !pic.cv) return Promise.resolve({ text: '', score: 0 });
+    var base = RC.OCR.image2 ? RC.OCR.image2(prep(pic.cv, r), 'eng+rus', { psm: 3 }) : RC.OCR.image(prep(pic.cv, r), 'eng+rus').then(function (t) { return { text: t, conf: 50 }; });
+    return base.then(function (b0) {
+      var best = { text: b0.text, score: score(b0.text, b0.conf) };
+      if (!r || !RC.OCR.image2 || best.score >= 40) return best;
+      var vars = [[0.12, 7], [0.2, 6]], i = 0;
+      function next() {
+        if (i >= vars.length || best.score >= 40) return best;
+        var v = vars[i++];
+        return RC.OCR.image2(prepBin(pic.cv, r, v[0]), 'eng', { psm: v[1] }).then(function (o) { var sc = score(o.text, o.conf); if (sc > best.score) best = { text: o.text, score: sc }; return next(); }, next);
+      }
+      return next();
+    }).then(function (b) { b.text = String(b.text || '').replace(/[ \t]+/g, ' ').trim(); b.sure = b.score >= 40; return b; });
+  };
+  AT.ocr = function (pic, r) { return AT.ocrBest(pic, r).then(function (b) { return b.text; }); };
+  // 1.67: распознавание через ИИ, который видит изображения (Gemini, GPT, Claude, Grok, OpenRouter с vision-моделью)
+  AT.visionAIs = function () {
+    var st = RC.S.settings, P0 = RC.AI && RC.AI.PROVIDERS || {}, out = [], seen = {};
+    [st.provider].concat((st.fallback && st.fallback.list) || [], RC.AI ? RC.AI.ORDER : []).forEach(function (p) {
+      var c = P0[p], m = st.model && st.model[p]; if (!c || seen[p] || c.kind === 'manual' || !c.vision || !m || !RC.getKey(p)) return; seen[p] = 1;
+      if (p === 'openrouter' && !/vision|vl\b|-vl|gemini|gpt-4o|gpt-4\.1|gpt-5|claude|gemma-3|pixtral|llama-4|qwen.*vl/i.test(m)) return;
+      out.push({ p: p, m: m });
+    });
+    if (RC.AI && RC.AI.healthScore) out.sort(function (a, b) { return RC.AI.healthScore(a.p) - RC.AI.healthScore(b.p); });
+    return out;
+  };
+  function cropB64(cv, r) {
+    r = r || { x: 0, y: 0, w: 1, h: 1 };
+    var sx = r.x * cv.width, sy = r.y * cv.height, sw = Math.max(8, r.w * cv.width), sh = Math.max(8, r.h * cv.height), k = Math.min(1, 1280 / Math.max(sw, sh));
+    var c = document.createElement('canvas'); c.width = Math.round(sw * k); c.height = Math.round(sh * k); c.getContext('2d').drawImage(cv, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.9).split(',')[1];
+  }
+  AT.ocrAI = function (pic, r) {
+    var list = AT.visionAIs(); if (!list.length) return Promise.reject(new Error('нет подключённого ИИ, который видит фото (Gemini, GPT, Claude, Grok)'));
+    var img = cropB64(pic.cv, r), i = 0;
+    var sys = 'Ты — точный распознаватель текста (OCR). Переписываешь надписи с фото дословно, ничего не добавляя и не толкуя.';
+    var txt = 'Перепиши дословно весь текст с фото: маркировки клемм, обозначения приборов, коды, надписи на табличках и экранах. Сохраняй точки, двоеточия, дефисы, плюсы, регистр букв и цифры как есть (X5.24VC1, -K12, +CR-24VC1). Каждая надпись с новой строки. Без пояснений и форматирования. Если текста нет — ответь одним словом: НЕТ';
+    function attempt() {
+      var c = list[i++]; if (!c) return Promise.reject(new Error('ни один ИИ не смог распознать фото'));
+      return (RC.ensureConsent ? RC.ensureConsent(c.p, 'фото (выделенный фрагмент) для распознавания текста.') : Promise.resolve(true)).then(function (ok) {
+        if (!ok) return attempt();
+        var h = RC.AI.generate({ provider: c.p, model: c.m, key: RC.getKey(c.p), system: sys, messages: [{ role: 'user', text: txt, images: [img] }] });
+        return h.promise.then(function (res) {
+          var t = String(res && res.text || '').replace(/```[a-z]*\n?|```/g, '').trim();
+          if (/^НЕТ\.?$/i.test(t)) t = '';
+          return { text: t, p: c.p, m: c.m };
+        }, function (e) { if (i < Math.min(list.length, 3) && !(e && e.message === 'cancelled')) return attempt(); throw e; });
+      });
+    }
+    return attempt();
   };
   // окно выделения: пользователь обводит строку с текстом пальцем; null — отмена, {x,y,w,h} — область, {} — всё фото
   AT.cropAsk = function (pic, title) {
@@ -120,22 +183,48 @@
       if (!out.length) (t.replace(/\([^)]*\)/g, ' ').match(/\b\d{3,5}\b/g) || []).slice(0, 4).forEach(function (n) { add(String(+n)); });
       return out.slice(0, 6).join(' ');
     }
-    (t.match(/[+=\-]?[A-Z]{1,3}\d{1,4}[A-Z]?(?:[.:\/-]\d{1,3})?\b/g) || []).forEach(function (x) { if (x.length >= 2) add(x); });
+    (t.match(DESIG) || []).forEach(function (x) { if (x.length >= 2) add(x); });
     if (out.length < 2) (t.match(/[A-Za-zА-Яа-яЁё]{4,}/g) || []).slice(0, 8).forEach(add);
     return out.slice(0, 8).join(' ');
   };
   // кнопка 📷 у строки поиска: фото → текст на телефоне (без ИИ) → запрос → поиск
   AT.btn = function (id) { return '<button id="' + id + '" title="Искать по фото: текст с фото распознаётся на телефоне" aria-label="Искать по фото">📷</button>'; };
+  // 1.67: офлайн → (если не уверено) ИИ с фото → если всё равно пусто — окно, где распознанное можно поправить
   AT.ocrInto = function (inp, kind, go, title) {
-    return AT.ask(title || 'Поиск по фото', 'Сфотографируйте экран, табличку или схему. Текст распознаётся на телефоне, без интернета, и подставляется в поиск.').then(function (p) {
+    return AT.ask(title || 'Поиск по фото', 'Сфотографируйте экран, табличку или схему. Текст распознаётся на телефоне; если надпись нечёткая — уточняется через ИИ, который видит фото (если он подключён).').then(function (p) {
       if (!p) return;
-      return AT.ocrCrop(p, kind === 'codes' ? 'Где номер сообщения?' : 'Что искать?').then(function (t) {
-        if (t === null) return;
-        var q = AT.queryFrom(t, kind);
-        if (!q) { RC.toast('На фото не удалось распознать ' + (kind === 'codes' ? 'номер сообщения' : 'текст') + '. Снимите ближе и ровнее или введите вручную', 4200); return; }
-        inp.value = q; try { inp.dispatchEvent(new Event('input')); } catch (e) { }
-        RC.toast('С фото: ' + q, 3200); go();
-      }, function (e) { RC.toast('Не удалось распознать: ' + (e && e.message || e), 3600); });
+      return AT.cropAsk(p, kind === 'codes' ? 'Где номер сообщения?' : 'Что искать?').then(function (r) {
+        if (!r) return;
+        r = r.w ? r : null;
+        RC.toast('Распознаю текст на фото…', 2500);
+        return AT.ocrBest(p, r).then(function (b) {
+          var q = AT.queryFrom(b.text, kind), mode = RC.S.settings.ocrAI || 'auto', vis = AT.visionAIs();
+          function apply(qq, src) { inp.value = qq; try { inp.dispatchEvent(new Event('input')); } catch (e) { } RC.toast('С фото' + (src ? ' (' + src + ')' : '') + ': ' + qq, 3200); go(); }
+          function askEdit(raw, qq, note) {
+            var m = RC.modal('<h3 style="margin:0 0 6px">Проверьте распознанное</h3>' + (note ? '<div class="small muted" style="margin-bottom:6px">' + esc(note) + '</div>' : '') +
+              (raw ? '<div class="small" style="white-space:pre-wrap;max-height:90px;overflow:auto;border:1px solid var(--line,#ccc);border-radius:6px;padding:4px 6px;margin-bottom:6px">' + esc(raw.slice(0, 400)) + '</div>' : '') +
+              '<label class="f">Что искать (исправьте при необходимости)</label><input type="text" id="oc-q" value="' + esc(qq || '') + '" autocapitalize="characters" spellcheck="false" placeholder="например, X5.24VC1">' +
+              '<div class="row wrap" style="margin-top:10px;gap:6px">' + (vis.length ? '<button id="oc-ai">🤖 Распознать через ИИ</button>' : '') + '<span class="sp"></span><button id="oc-no">Отмена</button><button class="pri" id="oc-go">Искать</button></div>' +
+              (!vis.length ? '<div class="small muted" style="margin-top:6px">Для нечётких фото подключите в Настройках ИИ, который видит изображения (Gemini — бесплатно): он читает такие надписи надёжнее офлайн-распознавания.</div>' : ''));
+            var qi = m.querySelector('#oc-q'); setTimeout(function () { try { qi.focus(); } catch (e) { } }, 50);
+            m.querySelector('#oc-no').onclick = RC.closeModal;
+            m.querySelector('#oc-go').onclick = function () { var v = qi.value.trim(); RC.closeModal(); if (v) apply(v, ''); };
+            qi.onkeydown = function (e) { if (e.key === 'Enter') m.querySelector('#oc-go').click(); };
+            var ab = m.querySelector('#oc-ai'); if (ab) ab.onclick = function () { RC.closeModal(); viaAI(true); };
+          }
+          function viaAI(manual) {
+            RC.toast('Распознаю через ИИ…', 3000);
+            return AT.ocrAI(p, r).then(function (o) {
+              var q2 = AT.queryFrom(o.text, kind);
+              if (q2 && !manual) apply(q2, 'ИИ'); else askEdit(o.text, q2 || q, q2 ? 'Распознано ИИ (' + o.m + ').' : 'ИИ не нашёл на фото текста.');
+            }, function (e) { askEdit(b.text, q, 'ИИ: ' + (e && e.message || e)); });
+          }
+          if (q && (b.sure || kind === 'codes')) return apply(q, '');
+          if (vis.length && mode === 'auto') return viaAI(false);
+          if (q && mode === 'off') return apply(q, '');
+          askEdit(b.text, q, q ? 'Офлайн-распознавание не уверено — проверьте.' : 'На фото не удалось уверенно распознать ' + (kind === 'codes' ? 'номер сообщения' : 'текст') + '. Введите вручную или снимите ближе и ровнее.');
+        });
+      }).catch(function (e) { RC.toast('Не удалось распознать: ' + (e && e.message || e), 3600); });
     });
   };
   // полоса миниатюр с кнопкой ✕ (data-atx="i")

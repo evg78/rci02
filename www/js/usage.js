@@ -37,7 +37,7 @@
   var U = RC.Usage = {
     ctx: null, // {docs:[имена], noCloud:bool} — задаётся чатом на время запроса
     norm: norm, fmt: fmt, dayKey: dayKey,
-    isLocal: function (prov) { return prov === 'custom' && RC.AI.isLoopback(RC.AI.customHostOf(S().customBase)); },
+    isLocal: function (prov) { return prov === 'custom' && RC.AI.isLocalHost(RC.AI.customHostOf(S().customBase)); },
     // проверка запрета «не в облако»: возвращает ошибку или null
     guard: function (o) {
       if (U.ctx && U.ctx.noCloud && !U.isLocal(o.provider)) {
