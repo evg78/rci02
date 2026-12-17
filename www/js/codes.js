@@ -40,12 +40,22 @@
   function words(q) { return RC.tokenize(q).filter(function (w) { return w.length >= 2; }); }
 
   // {codes:[], sections:[], text:[], tables: число страниц с таблицами}
-  C.search = function (Sx, q) {
+  C.search = function (Sx, q, exact) {
     q = String(q || '').trim();
     var res = { codes: [], sections: [], text: [], tables: 0 };
     var all = C.extract(Sx), pagesWith = {}; all.forEach(function (e) { pagesWith[e.page] = 1; }); res.tables = Object.keys(pagesWith).length;
     if (!q) return res;
     var key = normCode(q), ws = words(q);
+    if (exact && RC.Exact) { // 1.68: точное совпадение
+      var qc = RC.Exact.clean(q), num = /^[A-Za-z]?\d+$/.test(qc);
+      all.forEach(function (e) { if ((key && e.key === key) || (!num && RC.Exact.test(e.code + ' \u2022 ' + e.desc, qc))) res.codes.push({ code: e.code, desc: e.desc, page: e.page, exact: e.key === key }); });
+      res.codes = res.codes.slice(0, 200);
+      (function walk(items, d0) { (items || []).forEach(function (it) { if (it.p && RC.Exact.test(it.t || '', qc)) res.sections.push({ t: it.t || '', p: it.p, d: d0 || 0 }); if (it.c) walk(it.c, (d0 || 0) + 1); }); })(Sx.index.toc, 0);
+      res.sections = res.sections.slice(0, 80);
+      res.text = RC.Search.search(Sx, qc, { limit: 40, exact: true }).results;
+      res.exact = true;
+      return res;
+    }
     all.forEach(function (e) {
       var r = -1;
       if (key && e.key === key) r = 0;
@@ -75,13 +85,14 @@
     RC.getSearcher(doc.id).then(function (Sx) {
       if (S.tab !== 'codes') return;
       if (!Sx) { view.innerHTML = '<div class="warnbox">Документ не проиндексирован.</div>'; return; }
-      var r = C.search(Sx, CS.q), docP = RC.Profiles.of(doc);
+      var r = C.search(Sx, CS.q, RC.Exact.on() && !!String(CS.q || '').trim()), docP = RC.Profiles.of(doc);
       var h = '<div class="row" style="margin-bottom:8px"><button id="k-back">← Поиск</button><span class="sp"></span></div><div class="card">' +
         (docs.length > 1 ? '<select id="k-doc">' + docs.map(function (d) { return '<option value="' + d.id + '"' + (d.id === doc.id ? ' selected' : '') + '>' + esc(d.name) + '</option>'; }).join('') + '</select><div class="row" style="margin-top:4px">' + RC.DocAdd.gbtn('➕ Добавить документы (насовсем / временно)') + '</div>' : '<b>' + esc(doc.name) + '</b>') +
         '<div class="small muted" style="margin-top:4px">Страниц, похожих на таблицы кодов: <b>' + r.tables + '</b> · тип документа: ' + esc(RC.Profiles.TYPES[docP.type] || docP.type) + '</div>' +
         '<div class="row" style="margin-top:8px"><input type="search" id="k-q" placeholder="Код ошибки (214, E214) или слова: датчик утка, раздел" value="' + esc(CS.q) + '" style="flex:1"><button class="pri" id="k-go">Найти</button></div></div>';
       if (!r.tables) h += '<div class="warnbox">В этом документе не найдено страниц, похожих на таблицы кодов (строки вида «214 | описание»). Поиск по разделам и тексту работает.</div>';
       if (CS.q) {
+        if (r.exact) h += RC.Exact.note(CS.q);
         h += '<div class="card"><b>Коды (' + r.codes.length + ')</b>' + (r.codes.length ? r.codes.map(function (c, i) {
           return '<div class="item" data-i="' + i + '" style="align-items:flex-start"><div style="flex:1;min-width:0"><span class="chip' + (c.exact ? ' ok' : '') + '">' + esc(c.code) + '</span> <a class="pg" data-p="' + c.page + '">стр. ' + c.page + '</a><div class="small" style="overflow-wrap:anywhere">' + esc(c.desc) + '</div>' +
             '<div class="acts"><button data-a="ai">Спросить ИИ</button><button data-a="diag">🩺 В журнал</button></div></div></div>';

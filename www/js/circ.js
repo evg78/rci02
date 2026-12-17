@@ -186,7 +186,7 @@
   };
   function listView(view) {
     var L = C.list(), q = CS.q.trim().toLowerCase().replace(/ё/g, 'е');
-    var f = q ? L.filter(function (x) { return (x.key + ' ' + x.d + ' ' + x.n + ' ' + x.bom + ' ' + dn(x.dk)).toLowerCase().replace(/ё/g, 'е').indexOf(q) >= 0; }) : L;
+    var f = q ? L.filter(function (x) { var hay = (x.key + ' \u2022 ' + x.d + ' \u2022 ' + x.n + ' \u2022 ' + x.bom + ' \u2022 ' + dn(x.dk)).toLowerCase().replace(/ё/g, 'е'); return RC.Exact.on() ? RC.Exact.test(hay, q) : hay.indexOf(q) >= 0; }) : L;
     var h = '<div class="card"><div class="small muted" style="margin-bottom:6px">Выберите элемент — покажу, <b>откуда приходит питание</b>, <b>куда уходит</b> (потребители) и <b>чем управляется</b> (катушка, условия). Также: долгое нажатие на элемент в «Электрике», кнопка «🧭 Проследить цепь» в карточках «Где что» и «Карты станка».</div>' +
       '<div class="row" style="gap:6px"><input type="search" id="ci-q" placeholder="Q06, пускатель смазки, M12L, 24 В…" value="' + esc(CS.q) + '" style="flex:1;min-width:0"><button class="pri" id="ci-go">Найти</button></div></div>';
     var by = {};

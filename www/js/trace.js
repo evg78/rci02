@@ -148,7 +148,7 @@
   };
 
   function exploreHtml(doc, Sx) {
-    var h = '<div class="card"><div class="row"><input type="search" id="t-start" placeholder="Страница, лист =03/1.7 или обозначение K36" value="' + esc(TS.a) + '" style="flex:1"><button class="pri" id="t-go">Показать</button></div>';
+    var h = '<div class="card"><div class="row"><input type="search" data-noexact="1" id="t-start" placeholder="Страница, лист =03/1.7 или обозначение K36" value="' + esc(TS.a) + '" style="flex:1"><button class="pri" id="t-go">Показать</button></div>';
     if (TS.trail.length) h += '<div class="small" style="margin-top:8px">Маршрут: ' + TS.trail.map(function (p, i) { return '<a class="pg" data-d="' + doc.id + '" data-p="' + p + '">' + p + '</a>' + (i < TS.trail.length - 1 ? ' → ' : ''); }).join('') + ' <button id="t-undo" style="min-height:28px;padding:2px 8px">↶ шаг назад</button> <button id="t-clr" style="min-height:28px;padding:2px 8px">сбросить</button></div>';
     h += '</div>';
     if (TS.page) {
@@ -165,8 +165,8 @@
   }
 
   function pathHtml(doc, Sx) {
-    var h = '<div class="card"><div class="row"><input type="search" id="t-a" placeholder="От: страница, лист или обозначение" value="' + esc(TS.a) + '" style="flex:1"></div>' +
-      '<div class="row" style="margin-top:6px"><input type="search" id="t-b" placeholder="До: страница, лист или обозначение" value="' + esc(TS.b) + '" style="flex:1"></div>' +
+    var h = '<div class="card"><div class="row"><input type="search" data-noexact="1" id="t-a" placeholder="От: страница, лист или обозначение" value="' + esc(TS.a) + '" style="flex:1"></div>' +
+      '<div class="row" style="margin-top:6px"><input type="search" data-noexact="1" id="t-b" placeholder="До: страница, лист или обозначение" value="' + esc(TS.b) + '" style="flex:1"></div>' +
       '<label class="row" style="margin:8px 0"><input type="checkbox" id="t-nodev"' + (TS.noDev ? ' checked' : '') + '> <span class="small">Только по перекрёстным ссылкам (без связи «одно обозначение на разных страницах»)</span></label>' +
       '<button class="pri" id="t-find">Найти путь</button></div>';
     var r = TS.res;

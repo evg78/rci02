@@ -21,7 +21,12 @@
   };
   function spotText(p, s) { var e = ds(s.ds); return norm(p.t + ' ' + s.n + ' ' + (s.d || '') + ' ' + (s.L || []).join(' ').replace(/[a-z]:/g, ' ') + ' ' + (s.i || '') + ' ' + (e ? e.t + ' ' + (e.p || '') + ' ' + (e.k || '') : '') + ' ' + (s.m || []).map(function (m) { return MN[m]; }).join(' ')); }
   // поиск: [{p, s (индекс зоны), sc}]
-  PH.search = function (q, n) {
+  PH.search = function (q, n, exact) {
+    if (exact && RC.Exact) { // 1.68: точное совпадение — запрос целиком в названии фото, подписи зоны, обозначении, даташите
+      var ox = [], seen = {};
+      D().forEach(function (p) { p.s.forEach(function (s, k) { if (seen[p.id]) return; var e = ds(s.ds); if (RC.Exact.test([p.t, s.n, s.d, (s.L || []).join(' \u2022 ').replace(/[a-z]:/g, ' '), s.i, e ? e.t + ' \u2022 ' + (e.p || '') + ' \u2022 ' + (e.k || '') : ''].join(' \u2022 '), q)) { seen[p.id] = 1; ox.push({ p: p, s: k, sc: 1 }); } }); });
+      return ox.slice(0, n || 50);
+    }
     var tk = norm(q).split(/[^a-zа-я0-9+.\/-]+/).filter(function (w) { return w.length >= 2; }), out = [];
     if (!tk.length) return out;
     D().forEach(function (p) {
@@ -69,7 +74,7 @@
 
   /* ---------- экран ---------- */
   function gallery() {
-    var L = (ST.q ? PH.search(ST.q, 200) : D().map(function (p) { return { p: p, s: -1 }; })).filter(function (x) {
+    var L = (ST.q ? PH.search(ST.q, 200, RC.Exact.on()) : D().map(function (p) { return { p: p, s: -1 }; })).filter(function (x) {
       return (!ST.m || !x.p.m.length || x.p.m.indexOf(ST.m) >= 0) && (!ST.al || x.p.id.indexOf(ST.al + '_') === 0) && (!ST.ds || x.p.s.some(function (s) { return s.ds === ST.ds; })) && (ST.al !== 'hm' || !ST.ty || x.p.ty === ST.ty);
     });
     var cnt = function (m) { return D().filter(function (p) { return !p.m.length || p.m.indexOf(m) >= 0; }).length; };
@@ -78,7 +83,7 @@
       (ST.al === 'hm' && RC.HMI ? '<div class="row wrap" style="gap:4px;margin-top:4px"><button class="small' + (!ST.ty ? ' pri' : '') + '" data-phty="">Все экраны</button>' + Object.keys(RC.HMI.ty).map(function (k) { var n = D().filter(function (p) { return p.ty === k; }).length; return n ? '<button class="small' + (ST.ty === k ? ' pri' : '') + '" data-phty="' + k + '">' + esc(RC.HMI.ty[k]) + ' (' + n + ')</button>' : ''; }).join('') + '</div>' : '');
     var h = '<div class="card"><b>📸 Фото оборудования</b><div class="small muted" style="margin-top:4px">Ваши фото устройств, шкафов и экранов терминала. Откройте фото и нажмите на устройство — покажу, что это, выдержку из даташита, где оно по схемам (Где что, Карта, листы схемы) и что о нём есть в документах. На фото экранов размечены кнопки, поля и сообщения — с переводом и пояснением.</div>' +
       '<div class="row" style="margin-top:8px"><input type="search" id="ph-q" placeholder="Поиск: A263, K36, Lenze, PT100, MLC:50:110, DrvM…" value="' + esc(ST.q) + '" style="flex:1"><button class="pri" id="ph-go">Найти</button></div>' + chips + (ST.ds ? '<div class="row" style="margin-top:6px;gap:6px;align-items:center"><span class="chip">📘 ' + esc((ds(ST.ds) || {}).t || ST.ds) + '</span><button class="small" id="ph-dsx">✕ все фото</button></div>' : '') + '</div>';
-    h += '<div class="small muted" style="margin:4px 2px">Фото: <b>' + L.length + '</b>' + (ST.q ? ' · по запросу «' + esc(ST.q) + '»' : '') + '</div>';
+    h += '<div class="small muted" style="margin:4px 2px">Фото: <b>' + L.length + '</b>' + (ST.q ? ' · по запросу «' + esc(ST.q) + '»' + (RC.Exact.on() ? ' · 🎯 точное совпадение' : '') : '') + '</div>';
     h += L.length ? '<div class="ph-grid">' + L.map(function (x) {
       var p = x.p, s = x.s >= 0 ? p.s[x.s] : null;
       return '<div class="ph-card" data-pho="' + esc(p.id) + '" data-phs="' + (x.s >= 0 ? x.s : '') + '"><div class="ph-tw"><img src="' + esc(p.f) + '" alt="" loading="lazy">' + (s ? '<span class="ph-mk on" style="left:' + s.x * 100 + '%;top:' + s.y * 100 + '%;width:' + s.w * 100 + '%;height:' + s.h * 100 + '%"></span>' : '') + '</div><div class="small" style="margin-top:4px"><b>' + esc(p.t) + '</b></div><div class="small muted">' + (s ? esc(s.n) : p.s.length + ' ' + (p.ty ? 'отмет.' : p.s.length === 1 ? 'устройство' : 'устр.')) + '</div></div>';

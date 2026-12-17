@@ -150,6 +150,10 @@
   // search(q) → [{r, score, why}] по убыванию
   B.search = function (q, opt) {
     opt = opt || {};
+    if (opt.exact && RC.Exact) { // 1.68: точное совпадение — запрос целиком в ошибке, причине, решении, тексте фото или номере станка
+      return LIST.filter(function (r) { return RC.Exact.test([r.err, r.cause, r.fix, r.ocr, r.mach ? 'станок ' + r.mach : ''].join(' \u2022 '), q); })
+        .map(function (r) { return { r: r, score: 1 }; }).sort(function (a, b) { return String(b.r.date).localeCompare(String(a.r.date)); });
+    }
     var qt = tok(q), want = machOf(q) || opt.mach || '', out = [];
     if (want) qt = qt.filter(function (t) { return t !== '#' + want && !/^станок|^станк/.test(t); });
     var uq = []; qt.forEach(function (t) { if (uq.indexOf(t) < 0) uq.push(t); });
@@ -173,6 +177,7 @@
   /* ---------- вывод ---------- */
   function hl(text, q) {
     var h = esc(text); var qt = tok(q); if (!qt.length) return h;
+    if (RC.Exact && RC.Exact.on()) return RC.Exact.mark(h, q);
     return h.replace(/[A-Za-zА-Яа-яЁёЎўҚқҒғҲҳ0-9']+/g, function (w) { var t = tok(w)[0]; if (!t) return w; for (var i = 0; i < qt.length; i++) if (near(qt[i], t) >= 0.8) return '<mark>' + w + '</mark>'; return w; });
   }
   // раздел записи: цветная плашка с заголовком; длинный текст свёрнут до 6 строк — «Показать полностью»
@@ -185,7 +190,7 @@
   var OPEN = {};
   B.isOpen = function (id) { return !!OPEN[id]; };
   function recHtml(r, q, full) {
-    var hidHit = q && !/<mark>/.test(hl(r.err, q)) && /<mark>/.test(hl((r.cause || '') + ' ' + (r.fix || '') + ' ' + (r.ocr || ''), q)); // совпало в скрытой части
+    var hidHit = q && !/<mark[\s>]/.test(hl(r.err, q)) && /<mark[\s>]/.test(hl((r.cause || '') + ' ' + (r.fix || '') + ' ' + (r.ocr || ''), q)); // совпало в скрытой части
     var open = !full || OPEN[r.id] || ST.focus === r.id || hidHit;
     var h = '<div class="card brec' + (open ? ' open' : '') + (ST.focus === r.id ? ' focus' : '') + '" data-bid="' + r.id + '" id="brec-' + r.id + '">';
     h += '<div class="brec-hd" data-btog="' + r.id + '">';
@@ -311,14 +316,16 @@
       (Object.keys(machs).length ? '<div class="row wrap" style="gap:6px;margin-top:8px"><span class="small muted">Станок:</span><select id="b-mf"><option value="">все</option>' + Object.keys(machs).sort(function (a, b) { return (+a || 999) - (+b || 999) || a.localeCompare(b); }).map(function (m) { return '<option value="' + esc(m) + '"' + (ST.mach === m ? ' selected' : '') + '>' + esc(m) + ' (' + machs[m] + ')</option>'; }).join('') + '</select></div>' : '') +
       '<div class="row" style="margin-top:6px;gap:6px;align-items:center;flex-wrap:wrap"><span class="small muted" style="flex:1 0 100%;min-width:0">Записей: ' + LIST.length + '</span>' + '<button class="small bmini" id="b-xfer" title="Перенос базы на другое устройство">⇄ Перенос</button>' + '<button class="small bmini" id="b-notes" title="Обмен с приложением «Мои заметки»: импорт заметок из папки (.kmnb) и экспорт Базы в заметки">📒 Мои заметки</button>' + (LIST.length ? '<button class="small bmini" id="b-exp">📤 Экспорт</button><button class="small bmini" id="b-openall">▾ Раскрыть все</button><button class="small bmini" id="b-closeall">▴ Свернуть все</button>' : '') + '</div></div>';
     var list;
-    if (ST.q.trim()) list = B.search(ST.q, { min: 0.2 }).map(function (o) { return o.r; });
+    var ex = RC.Exact.on() && !!ST.q.trim();
+    if (ST.q.trim()) list = B.search(ST.q, { min: 0.2, exact: ex }).map(function (o) { return o.r; });
     else list = LIST.slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)) || b.upd - a.upd; });
     if (ST.mach) list = list.filter(function (r) { return r.mach === ST.mach; });
     if (!LIST.length) h += '<div class="empty"><div class="big">🗄</div><p>Здесь ваша база: реальные неполадки на станках и как их устранили.<br>Нажмите «➕ Запись» — ошибка, причина, решение, станок, дата.<br>Записи находятся в Поиске, «Ошибках», «Где что», «Случаях» и в ИИ-чате.<br>Есть база на другом телефоне? «⇄ Перенос» → «📥 Загрузить базу из файла».</p></div>';
-    else if (!list.length) h += '<div class="empty"><p>Ничего не найдено.</p></div>';
+    if (ex && LIST.length) h += RC.Exact.note(ST.q);
+    if (LIST.length && !list.length) h += '<div class="empty"><p>' + (ex ? 'Точного совпадения нет. Снимите галочку «🎯 Точное совпадение», чтобы искать любые совпадения.' : 'Ничего не найдено.') + '</p></div>';
     else h += list.slice(0, 200).map(function (r) { return recHtml(r, ST.q, true); }).join('');
     ST.shown = list;
-    if (ST.q.trim() && RC.TG && RC.TG.blockHtml) h += RC.TG.blockHtml(ST.q, { title: 'Похожее в канале' });
+    if (ST.q.trim() && RC.TG && RC.TG.blockHtml) h += RC.TG.blockHtml(ST.q, { title: 'Похожее в канале', exact: ex });
     view.innerHTML = h; wire(view); fillThumbs(view);
     if (ST.focus) { var f = document.getElementById('brec-' + ST.focus); if (f) f.scrollIntoView({ block: 'center' }); setTimeout(function () { ST.focus = null; }, 1500); }
   };
@@ -381,7 +388,7 @@
   B.blockHtml = function (q, opt) {
     opt = opt || {};
     if (!LIST.length || !q || S.settings.baseInApp === false) return '';
-    var res = B.search(q, { min: opt.min != null ? opt.min : 0.45 }).slice(0, opt.n || 3);
+    var res = B.search(q, { min: opt.min != null ? opt.min : 0.45, exact: !!opt.exact }).slice(0, opt.n || 3);
     if (!res.length) return '';
     return '<div class="card bblk"><div class="row" style="justify-content:space-between;align-items:center"><b>🗄 ' + esc(opt.title || 'В вашей базе') + '</b><button class="small" data-bq="' + esc(q) + '">Вся база →</button></div>' +
       res.map(function (o) { var r = o.r; return '<div class="tgblk-i" data-bopen="' + r.id + '"><span class="muted small">' + esc(fmtDate(r.date)) + (r.mach ? ' · станок ' + esc(r.mach) : '') + (r.fix ? ' · ✅' : '') + (r.ph && r.ph.length ? ' · 📷 ' + r.ph.length : '') + '</span><br><b>' + hl(clip(r.err, 140), q) + '</b>' + (r.fix ? '<br><span class="small">Решение: ' + hl(clip(r.fix, 140), q) + '</span>' : r.cause ? '<br><span class="small">Причина: ' + hl(clip(r.cause, 140), q) + '</span>' : '') + '</div>'; }).join('') + '</div>';

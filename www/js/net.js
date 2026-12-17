@@ -14,8 +14,9 @@
   function dt(d) { var p = String(d).split('-'); return p.length === 3 ? p[2] + '.' + p[1] + '.' + p[0] : d; }
   function rowsText(r) { return r ? r.map(function (x) { return x.join(' | '); }).join('\n') : ''; }
   function hay(e) { return norm(e.t + ' ' + e.b + ' ' + rowsText(e.r) + ' ' + e.k + ' ' + e.m.map(function (m) { return MN[m]; }).join(' ')); }
-  N.search = function (q, n) {
+  N.search = function (q, n, exact) {
     var L = D().e, qq = norm(q).trim(); if (!qq) return L.slice();
+    if (exact && RC.Exact) return L.filter(function (e) { return RC.Exact.test(e.t + ' \u2022 ' + e.b + ' \u2022 ' + rowsText(e.r) + ' \u2022 ' + e.k, q); }).slice(0, n || 999); // 1.68
     var tk = qq.split(/[^a-zа-я0-9+&.\/-]+/).filter(function (w) { return w.length >= 2; });
     return L.map(function (e) { var h = hay(e), sc = 0; tk.forEach(function (w) { if (h.indexOf(w) >= 0) sc += w.length > 3 ? 2 : 1; else if (w.length > 5 && h.indexOf(w.slice(0, w.length - 2)) >= 0) sc += 1; }); return { e: e, sc: sc }; })
       .filter(function (x) { return x.sc > 0; }).sort(function (a, b) { return b.sc - a.sc; }).slice(0, n || 99).map(function (x) { return x.e; });
@@ -54,12 +55,12 @@
     return h + '</div>';
   }
   RC.tabs.net = function (view) {
-    var Dd = D(), list = N.search(ST.q).filter(function (e) { return (!ST.pin || N.pinned(e.id)) && (!ST.m || e.m.indexOf(ST.m) >= 0 || !e.m.length) && (!ST.sec || e.sec === ST.sec); });
+    var Dd = D(), list = N.search(ST.q, 0, RC.Exact.on() && !!String(ST.q || '').trim()).filter(function (e) { return (!ST.pin || N.pinned(e.id)) && (!ST.m || e.m.indexOf(ST.m) >= 0 || !e.m.length) && (!ST.sec || e.sec === ST.sec); });
     var h = '<div class="card"><b>🌐 В сети: Van de Wiele</b><div class="small muted" style="margin-top:4px">Полезное из интернета по станкам CRP, CRT, CRX82, RCi02, RCE2+ и их компонентам — переведено на русский, у каждой записи ссылки на источник. Работает без интернета; ссылки открываются в браузере.</div>' +
       '<div class="row" style="margin-top:8px"><input type="search" id="nt-q" placeholder="Поиск: OC1, светодиод, X20, Самарканд, бёрдо…" value="' + esc(ST.q) + '" style="flex:1"><button class="pri" id="nt-go">Найти</button></div>' +
       '<div class="row wrap" style="gap:4px;margin-top:6px"><button class="small' + (!ST.m ? ' pri' : '') + '" data-nm="">Все станки</button>' + Object.keys(MN).map(function (k) { return '<button class="small' + (ST.m === k ? ' pri' : '') + '" data-nm="' + k + '">' + MN[k] + '</button>'; }).join('') + '</div>' +
       '<div class="row wrap" style="gap:4px;margin-top:4px"><button class="small' + (!ST.sec ? ' pri' : '') + '" data-ns="">Все разделы</button><button class="small' + (ST.pin ? ' pri' : '') + '" data-npin="1">📥 Внедрённые (' + Object.keys(pins()).length + ')</button>' + Object.keys(Dd.sec).map(function (k) { return '<button class="small' + (ST.sec === k ? ' pri' : '') + '" data-ns="' + k + '">' + esc(Dd.sec[k]) + '</button>'; }).join('') + '</div></div>';
-    h += '<div class="row" style="margin:4px 2px;align-items:center;gap:6px"><span class="small muted" style="flex:1">Найдено: <b>' + list.length + '</b></span>' + (RC.Share && list.length ? RC.Share.btn(function () { return N.doc(list); }) : '') + '</div>';
+    h += '<div class="row" style="margin:4px 2px;align-items:center;gap:6px"><span class="small muted" style="flex:1">Найдено: <b>' + list.length + '</b>' + (RC.Exact.on() && String(ST.q || '').trim() ? ' · 🎯 точное совпадение' : '') + '</span>' + (RC.Share && list.length ? RC.Share.btn(function () { return N.doc(list); }) : '') + '</div>';
     if (!list.length) h += '<div class="empty">Ничего не найдено.</div>';
     Object.keys(Dd.sec).forEach(function (k) { var l = list.filter(function (e) { return e.sec === k; }); if (l.length) h += '<div class="small muted" style="margin:10px 2px 4px"><b>' + esc(Dd.sec[k]) + '</b></div>' + l.map(card).join(''); });
     h += '<div class="small muted" style="margin:10px 2px">Записи «условно» — из неофициальных источников или без подтверждения для вашего станка. Коды и светодиоды компонентов — из документации их производителей (Lenze, B&R, Wieland); перед работой сверяйте модель по табличке.</div>';

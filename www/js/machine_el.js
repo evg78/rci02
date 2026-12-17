@@ -490,10 +490,11 @@
 
   /* ---------- поиск по всем схемам ---------- */
   function findAll(q) {
+    var q0 = q, ex = RC.Exact.on(); // 1.68: точное совпадение — обозначение/название целиком
     q = q.toLowerCase().replace(/\s+/g, ''); var out = [];
     if (q.length < 2) return out;
     var M0 = E.machOf(ST.d), KS = E.ord(M0).concat([].concat.apply([], E.machList.filter(function (m) { return m !== M0; }).map(function (m) { return E.ord(m); })));
-    KS.forEach(function (k) { D[k].nodes.forEach(function (n) { var s = ((n.d || '') + ' ' + (n.n || '') + ' ' + (n.bom || '')).toLowerCase().replace(/\s+/g, ''); if (s.indexOf(q) >= 0) out.push({ d: k, n: n }); }); });
+    KS.forEach(function (k) { D[k].nodes.forEach(function (n) { var s = ((n.d || '') + ' ' + (n.n || '') + ' ' + (n.bom || '')).toLowerCase().replace(/\s+/g, ''); if (ex ? RC.Exact.test([n.d, n.n, n.bom].join(' \u2022 '), q0) : s.indexOf(q) >= 0) out.push({ d: k, n: n }); }); });
     return out.slice(0, 30);
   }
 

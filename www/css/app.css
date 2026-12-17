@@ -1087,3 +1087,7 @@ details.xg>.msg{margin:8px}
 mark.qhit{background:#ffea00;color:#000;outline:2px solid #ff1744;border-radius:3px;padding:0 2px;font-weight:700}
 .sn .ac-d{opacity:.85}
 .sn .ac-d,.sn .ac-u{background:none!important;color:inherit!important;font-weight:inherit!important;border:0!important}
+/* 1.68: галочка «Точное совпадение» у полей поиска */
+label.exq{display:inline-flex;align-items:center;gap:5px;margin:5px 2px 0;cursor:pointer;user-select:none;opacity:.9}
+label.exq input{margin:0;width:auto}
+label.exq:has(input:checked){font-weight:600;opacity:1}

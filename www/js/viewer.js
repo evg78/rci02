@@ -495,8 +495,8 @@
     var q = el.q.value.trim(); if (!q || !V.getSearcher) return;
     V.getSearcher(docId).then(function (S) {
       if (!S) { el.res.innerHTML = '<p class="muted">Документ ещё не проиндексирован.</p>'; return; }
-      var r = RC.Search.search(S, q, { limit: 25 });
-      if (!r.results.length) { el.res.innerHTML = '<p class="muted">Ничего не найдено.</p>'; return; }
+      var ex = RC.Exact && RC.Exact.on(), r = RC.Search.search(S, q, ex ? { limit: 100, exact: true } : { limit: 25 });
+      if (!r.results.length) { el.res.innerHTML = '<p class="muted">' + (ex ? 'Точного совпадения нет (галочка «🎯 Точное совпадение»).' : 'Ничего не найдено.') + '</p>'; return; }
       el.res.innerHTML = r.results.map(function (x) {
         return '<div class="vr" data-p="' + x.page + '"><b>стр. ' + x.page + '</b>' + (x.printed ? ' <span class="chip">' + RC.esc(x.printed) + '</span>' : '') + ' ' + RC.esc(x.title || '') + '<div class="sn">' + RC.esc(x.snippet) + '</div></div>';
       }).join('');

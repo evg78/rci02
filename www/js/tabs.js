@@ -21,8 +21,8 @@
     var anySel = docs.some(function (d) { return SS.sel[d.id]; });
     if (!anySel) SS.sel[(act && act.status === 'ready' ? act : docs[0]).id] = true;
     var h = '<div class="card"><div class="row"><input type="search" id="s-q" placeholder="Слово, обозначение (S50, -X100F), лист (=03/1), стр. 76…" value="' + esc(SS.q) + '">' + (RC.Attach ? RC.Attach.btn('s-pic') : '') + '<button class="pri" id="s-go">Найти</button></div>' +
-      '<div class="seg" style="margin-top:8px"><button data-m="exact" class="' + (SS.mode === 'exact' ? 'on' : '') + '">Точный</button><button data-m="smart" class="' + (SS.mode === 'smart' ? 'on' : '') + '">По смыслу (ИИ)</button></div>' +
-      '<div class="small muted" style="margin-top:6px">' + (SS.mode === 'exact' ? 'Слова, обозначения, листы, номера страниц, коды ошибок; русские запросы расширяются английскими терминами схемы.' : 'Обычная речь: ИИ переводит запрос в ключевые слова документа (передаётся только текст запроса и оглавление), поиск выполняется локально.') + '</div>';
+      '<div class="seg" style="margin-top:8px"><button data-m="exact" class="' + (SS.mode === 'exact' ? 'on' : '') + '">По словам</button><button data-m="smart" class="' + (SS.mode === 'smart' ? 'on' : '') + '">По смыслу (ИИ)</button></div>' +
+      '<div class="small muted" style="margin-top:6px">' + (RC.Exact.on() ? '🎯 Включено «Точное совпадение»: ищется введённое целиком, без расширений и ИИ.' : SS.mode === 'exact' ? 'Слова, обозначения, листы, номера страниц, коды ошибок; русские запросы расширяются английскими терминами схемы.' : 'Обычная речь: ИИ переводит запрос в ключевые слова документа (передаётся только текст запроса и оглавление), поиск выполняется локально.') + '</div>';
     if (docs.length > 1) {
       var nSel = docs.filter(function (d) { return SS.sel[d.id]; }).length;
       h += '<div class="row" style="margin-top:8px;gap:6px;align-items:center"><b class="small" style="flex:1">Где искать: <span class="muted">' + nSel + ' из ' + docs.length + '</span></b><button class="small bmini" id="s-all"' + (nSel === docs.length ? ' disabled' : '') + '>☑ Выделить всё</button><button class="small bmini" id="s-none"' + (nSel <= 1 ? ' disabled' : '') + '>☐ Снять</button></div><div class="row wrap">' + docs.map(function (d) { return '<label class="chip' + (SS.sel[d.id] ? '' : ' warn') + '" style="cursor:pointer"><input type="checkbox" data-d="' + d.id + '"' + (SS.sel[d.id] ? ' checked' : '') + '> ' + esc(d.name) + '</label>'; }).join('') + '</div>';
@@ -50,7 +50,7 @@
     var sa = $('#s-all', view); if (sa) sa.onclick = function () { docs.forEach(function (d) { SS.sel[d.id] = true; }); SS.q = inp.value; SS.last = null; RC.go('search', true); };
     var sn = $('#s-none', view); if (sn) sn.onclick = function () { docs.forEach(function (d) { SS.sel[d.id] = false; }); var a0 = RC.activeDoc(); SS.sel[(a0 && a0.status === 'ready' ? a0 : docs[0]).id] = true; SS.q = inp.value; SS.last = null; RC.go('search', true); };
     $('#s-out', view).onclick = onResultClick;
-    if (SS.last && SS.last.q === SS.q) renderResults(SS.last); else if (SS.q) runSearch();
+    if (SS.last && SS.last.q === SS.q && !!SS.last.ex === RC.Exact.on()) renderResults(SS.last); else if (SS.q) runSearch();
   };
 
   // вызывается из просмотрщика: искать выделенный фрагмент по всем готовым документам
@@ -70,8 +70,8 @@
     if (searchBusy) searchBusy.cancelled = true;
     var job = searchBusy = { cancelled: false, h: null };
     out.innerHTML = '<div class="status">Поиск…</div>';
-    var pre = Promise.resolve({ keywords: [], pages: [] }), note = '';
-    if (SS.mode === 'smart') {
+    var pre = Promise.resolve({ keywords: [], pages: [] }), note = '', ex = RC.Exact.on();
+    if (SS.mode === 'smart' && !ex) {
       var prov = S.settings.provider, model = S.settings.model[prov], key = RC.getKey(prov);
       if (!key || !model) { out.innerHTML = '<div class="warnbox">Для поиска по смыслу нужен ключ API и выбранная модель (Настройки). Пока доступен точный поиск.</div>'; return; }
       if (docs.some(function (d) { return d.noCloud; }) && !RC.Usage.isLocal(prov)) { out.innerHTML = '<div class="warnbox">🔒 Среди выбранных документов есть помеченные «не отправлять в облако» — поиск по смыслу (ИИ) для них недоступен. Используйте точный поиск или локальный ИИ.</div>'; return; }
@@ -91,7 +91,7 @@
         var res = [], devices = [], terms = [], hlT = [], missing = [];
         arr.forEach(function (x) {
           if (!x.S) { missing.push(x.d.name); return; }
-          var r = RC.Search.search(x.S, q, { limit: 30, extraWords: ai.keywords.join(' ') });
+          var r = RC.Search.search(x.S, q, ex ? { limit: 200, exact: true } : { limit: 30, extraWords: ai.keywords.join(' ') });
           r.results.forEach(function (it) { it.doc = x.d; res.push(it); });
           r.devices.forEach(function (dv) { dv.doc = x.d; devices.push(dv); });
           terms = terms.concat(r.terms); hlT = hlT.concat(r.hlTerms || r.terms);
@@ -101,7 +101,7 @@
           });
         });
         res.sort(function (a, b) { return b.score - a.score; });
-        SS.last = { q: SS.q, results: res.slice(0, 40), devices: devices, terms: terms.concat(ai.keywords), hl: hlT.concat(ai.keywords), keywords: ai.keywords, note: note, missing: missing };
+        SS.last = { q: SS.q, ex: ex, results: res.slice(0, ex ? 200 : 40), devices: devices, terms: terms.concat(ai.keywords), hl: hlT.concat(ai.keywords), keywords: ai.keywords, note: note, missing: missing };
         renderResults(SS.last);
       });
     }).catch(function (e) { if (!job.cancelled) out.innerHTML = '<div class="warnbox">Ошибка поиска: ' + esc(e.message || e) + '</div>'; });
@@ -124,7 +124,7 @@
       });
       h += '</div>';
     }
-    if (!R.results.length) h += '<div class="empty"><p>Ничего не найдено. Попробуйте другое написание, английский термин, обозначение или режим «По смыслу».</p></div>';
+    if (!R.results.length) h += '<div class="empty"><p>' + (R.ex ? 'Точного совпадения нет. Снимите галочку «🎯 Точное совпадение», чтобы искать любые совпадения.' : 'Ничего не найдено. Попробуйте другое написание, английский термин, обозначение или режим «По смыслу».') + '</p></div>';
     else {
       h += '<div class="card res"><div class="row" style="align-items:center;gap:6px"><b style="flex:1">Найдено страниц: ' + R.results.length + '</b>' + (RC.Share ? RC.Share.btn(function () {
         var its = [];
@@ -186,7 +186,7 @@
     var h = '';
     nodes.forEach(function (n) {
       var ru = RC.translateTitle(n.t);
-      var match = !filter || n.t.toLowerCase().indexOf(filter) >= 0 || (ru && ru.toLowerCase().indexOf(filter) >= 0);
+      var match = !filter || (RC.Exact.on() ? RC.Exact.test(n.t + ' \u2022 ' + (ru || ''), filter) : n.t.toLowerCase().indexOf(filter) >= 0 || (ru && ru.toLowerCase().indexOf(filter) >= 0));
       var kids = n.c && n.c.length ? tocHtml(n.c, docId, filter, depth + 1) : '';
       if (!match && !kids) return;
       var label = '<span class="pgn">' + (n.p || '') + '</span><span style="flex:1"><span>' + esc(n.t || '—') + '</span>' + (ru ? '<span class="ru">' + esc(ru) + ' <i>(перевод приложения)</i></span>' : '') + (n.auto ? '<span class="ru"><i>сформировано приложением</i></span>' : '') + '</span>';
@@ -270,7 +270,8 @@
       var list = all.filter(function (f) {
         if (FS.cat === '__none') { if (f.cat) return false; } else if (FS.cat && f.cat !== FS.cat) return false;
         if (!q) return true;
-        return [f.question, f.answer, f.note, f.docName, f.cat].join('\n').toLowerCase().indexOf(q) >= 0;
+        var hay = [f.question, f.answer, f.note, f.docName, f.cat].join('\n');
+        return RC.Exact.on() ? RC.Exact.test(hay, q) : hay.toLowerCase().indexOf(q) >= 0;
       });
       list.sort(function (a, b) {
         if (FS.sort === 'old') return a.ts - b.ts;
@@ -362,7 +363,7 @@
     var q = bar.querySelector('#set-q');
     q.oninput = function () {
       var w = q.value.trim().toLowerCase();
-      groups.forEach(function (d) { var hit = !w || d.textContent.toLowerCase().indexOf(w) >= 0; d.style.display = hit ? '' : 'none'; if (w && hit) d.open = true; });
+      groups.forEach(function (d) { var hit = !w || (RC.Exact.on() ? RC.Exact.test(d.textContent, w) : d.textContent.toLowerCase().indexOf(w) >= 0); d.style.display = hit ? '' : 'none'; if (w && hit) d.open = true; });
     };
     bar.querySelector('#set-all').onclick = function () { groups.forEach(function (d) { d.open = true; }); };
     bar.querySelector('#set-none').onclick = function () { groups.forEach(function (d) { d.open = false; }); };
@@ -574,7 +575,7 @@
       function draw() {
         var q = (qEl.value || '').trim().toLowerCase(), t = tEl.value;
         var items = RC.AI.CATALOG.map(function (e, i) { return { e: e, i: i }; }).filter(function (x) {
-          return (t === 'all' || x.e.type === t) && (!q || (x.e.name + ' ' + x.e.terms + ' ' + x.e.id).toLowerCase().indexOf(q) >= 0);
+          return (t === 'all' || x.e.type === t) && (!q || (RC.Exact.on() ? RC.Exact.test(x.e.name + ' \u2022 ' + x.e.terms + ' \u2022 ' + x.e.id, q) : (x.e.name + ' ' + x.e.terms + ' ' + x.e.id).toLowerCase().indexOf(q) >= 0));
         });
         listEl.innerHTML = items.length ? items.map(function (x) {
           var e = x.e, has = e.id !== 'custom' && RC.getKey(e.id);
@@ -748,7 +749,7 @@
       if (S.tab !== 'cat') return;
       if (!Sx) { view.innerHTML = '<div class="warnbox">Документ не проиндексирован — обработайте его на вкладке «Документы».</div>'; return; }
       var nt = RC.Profiles.notationOf(doc), cat = RC.Notation.catalog(Sx, nt), q = CS.q.trim().toLowerCase();
-      var keys = cat.keys.filter(function (k) { return (!CS.grp || (/^[^\d]*/.exec(k) || [''])[0] === CS.grp) && (!q || k.toLowerCase().indexOf(RC.Notation.norm(q).toLowerCase()) >= 0 || (cat.map[k].raw || '').toLowerCase().indexOf(q) >= 0); });
+      var keys = cat.keys.filter(function (k) { return (!CS.grp || (/^[^\d]*/.exec(k) || [''])[0] === CS.grp) && (!q || (RC.Exact.on() ? RC.Exact.test(k, q) || RC.Exact.test(k, RC.Notation.norm(q)) || RC.Exact.test(cat.map[k].raw || '', q) : k.toLowerCase().indexOf(RC.Notation.norm(q).toLowerCase()) >= 0 || (cat.map[k].raw || '').toLowerCase().indexOf(q) >= 0)); });
       var groups = Object.keys(cat.groups).sort(function (a, b) { return cat.groups[b] - cat.groups[a]; }).slice(0, 16);
       var h = '<div class="row" style="margin-bottom:8px"><button id="c-back">← Поиск</button><span class="sp"></span><button id="c-props">Свойства документа</button></div>' +
         '<div class="card">' + (docs.length > 1 ? '<select id="c-doc">' + docs.map(function (d) { return '<option value="' + d.id + '"' + (d.id === doc.id ? ' selected' : '') + '>' + esc(d.name) + '</option>'; }).join('') + '</select><div class="row" style="margin-top:4px">' + RC.DocAdd.gbtn('➕ Добавить документы (насовсем / временно)') + '</div>' : '<b>' + esc(doc.name) + '</b>') +

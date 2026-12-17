@@ -147,7 +147,7 @@
     M.order.forEach(function (id) {
       var p = part(id);
       if (ST.grp && p.g !== ST.grp) return;
-      if (q) { var hay = (p.n + ' ' + p.d + ' ' + p.w + ' ' + p.where).toLowerCase().replace(/ё/g, 'е'); if (hay.indexOf(q) < 0) return; }
+      if (q) { var hay = (p.n + ' ' + p.d + ' ' + p.w + ' ' + p.where).toLowerCase().replace(/ё/g, 'е'); if (RC.Exact.on() ? !RC.Exact.test(hay, q) : hay.indexOf(q) < 0) return; }
       n++;
       h += '<div class="mach-li' + (ST.sel === id ? ' on' : '') + '" data-m="sel" data-id="' + id + '"><b>' + esc(p.n) + '</b><div class="small muted">' + esc(grpName(p.g)) + ' · ' + (p.v.length ? p.v.map(viewName).join(', ') : 'нет на схемах') + '</div></div>';
     });

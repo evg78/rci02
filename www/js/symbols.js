@@ -227,6 +227,13 @@
     var h = '', q = ST.q.trim();
     if (q) {
       var dh = decoderCard(q), res = Y.find(q), cd = findCodes(q), ci = findCircuits(q);
+      if (RC.Exact.on()) { // 1.68: точное совпадение
+        var X = RC.Exact;
+        res = D.items.filter(function (it) { return X.test([it._c, it._n, it._en, it._g, it._t].join(' \u2022 '), q); });
+        cd = X.keep(cd, q, function (r) { return r.c + ' \u2022 ' + r.n + ' \u2022 ' + r.d; });
+        ci = X.keep(ci, q, function (c) { return c.n + ' \u2022 ' + c.d + ' \u2022 ' + c.steps.join(' \u2022 '); });
+        h += X.note(q);
+      }
       h += dh;
       h += '<div class="small muted" style="margin:4px 2px 6px">Символы: найдено ' + res.length + (res.length > ST.more ? ', показано ' + ST.more : '') + '</div>';
       res.slice(0, ST.more).forEach(function (it) { h += itemCard(it); });

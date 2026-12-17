@@ -541,7 +541,7 @@
     count();
     b.querySelector('#s-find').oninput = function () {
       var q = this.value.trim().toLowerCase();
-      [].forEach.call(b.querySelectorAll('#s-list .item'), function (it) { it.hidden = q && it.textContent.toLowerCase().indexOf(q) < 0; });
+      [].forEach.call(b.querySelectorAll('#s-list .item'), function (it) { it.hidden = q && (RC.Exact.on() ? !RC.Exact.test(it.textContent, q) : it.textContent.toLowerCase().indexOf(q) < 0); });
       var nv = visible().length; b.querySelector('#s-vis').textContent = q ? 'показано: ' + [].filter.call(b.querySelectorAll('#s-list .item'), function (it) { return !it.hidden; }).length + ' — кнопки действуют на них' : '';
     };
     b.querySelector('#s-none').onclick = function () { boxes().forEach(function (x) { x.checked = false; }); count(); };
@@ -691,7 +691,7 @@
       var body = gr.items.map(function (i) { return msgHtml(msgs[i], sc, i); }).join('');
       if (last) { h += '<div class="xg-last">' + body + '</div>'; return; }
       var hay = ((q ? q.text : '') + ' ' + ans.map(function (m) { return m.text || ''; }).join(' ')).toLowerCase();
-      if (fq && hay.indexOf(fq) < 0) return;
+      if (fq && (RC.Exact.on() ? !RC.Exact.test(hay, fq) : hay.indexOf(fq) < 0)) return;
       var title = String(q ? q.text : (a && a.text) || '—').replace(/\s+/g, ' ').trim(); if (title.length > 110) title = title.slice(0, 108) + '…';
       var st = !a ? '⏳ без ответа' : a.error ? '⚠ ошибка' : a.local ? '📚 справочник' : '🤖 ' + provName(a.provider);
       var xs = a && a.xcheck && a.xcheck.items ? ' · 🔍 ' + a.xcheck.score : '';

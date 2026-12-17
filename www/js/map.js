@@ -67,8 +67,12 @@
     keys.forEach(function (k) { if (r) return; var d = E.diagrams[k]; (d && d.nodes || []).forEach(function (n) { if (!r && n.d && String(n.d).split(/[ ,/]+/).indexOf(id) >= 0) r = { d: k, id: n.id, n: d.n }; }); });
     return r;
   }
-  function search(q, src) {
+  function search(q, src, exact) {
     q = nrm(q).trim(); if (!q) return [];
+    if (exact && RC.Exact) { // 1.68: точное совпадение — запрос целиком в обозначении, названии или описании метки
+      return X().items.filter(function (it) { return it.s === src && it.mk && it.mk.length && (RC.Exact.test(it.i, q) || RC.Exact.test(it.nl, q) || RC.Exact.test(it.low, q)); })
+        .sort(function (a, b) { return (RC.Exact.test(b.i, q) ? 1 : 0) - (RC.Exact.test(a.i, q) ? 1 : 0) || a.i.localeCompare(b.i); });
+    }
     var toks = q.replace(/[«»"]/g, ' ').split(/\s+/).filter(Boolean).map(function (t) { t = t.replace(/^[+\-]+/, ''); return /^[а-я]+$/.test(t) && t.length > 5 ? t.slice(0, -2) : t; });
     var res = [];
     X().items.forEach(function (it) {
@@ -93,7 +97,7 @@
     var v = viewOf(ST.vid); if (!v || (v.s || 'rci02') !== ST.src) { v = srcViews(ST.src)[0]; ST.vid = String(v.id); }
     var on = itemsOn(ST.vid), kinds = {};
     on.forEach(function (o) { kinds[o.it.k] = (kinds[o.it.k] || 0) + 1; });
-    var found = ST.q ? search(ST.q, ST.src) : [];
+    var found = ST.q ? search(ST.q, ST.src, RC.Exact.on()) : [];
     ST.hl = found.map(function (it) { return it.id; });
     var foundHere = found.filter(function (it) { return it.mk.some(function (m) { return m.v === ST.vid; }); });
     var h = '<div class="card mp-top">' +
@@ -103,7 +107,7 @@
     var rdoc = ruDoc(ST.src), pg = pageOf(v);
     if (isRuOn() && rdoc && pg) h += '<div class="small muted" id="mp-lst" style="margin-top:6px"></div>';
     if (ST.q) {
-      h += '<div class="small" style="margin-top:6px">' + (found.length ? '🔆 Найдено на картах ' + esc(api().srcShort(ST.src)) + ': <b>' + found.length + '</b>' + (foundHere.length ? ', на этом листе: <b>' + foundHere.length + '</b>' : ' — на этом листе нет, выберите ниже') : 'На листах ' + esc(api().srcShort(ST.src)) + ' не найдено. Попробуйте обозначение (S254) или другое слово.') + ' <a class="pg" id="mp-qx">сбросить</a></div>';
+      h += '<div class="small" style="margin-top:6px">' + (found.length ? (RC.Exact.on() ? '🎯 ' : '') + '🔆 Найдено на картах ' + esc(api().srcShort(ST.src)) + ': <b>' + found.length + '</b>' + (foundHere.length ? ', на этом листе: <b>' + foundHere.length + '</b>' : ' — на этом листе нет, выберите ниже') : 'На листах ' + esc(api().srcShort(ST.src)) + ' не найдено. Попробуйте обозначение (S254) или другое слово.') + ' <a class="pg" id="mp-qx">сбросить</a></div>';
       if (found.length) h += '<div class="mp-found">' + found.slice(0, 24).map(function (it) { var here = it.mk.some(function (m) { return m.v === ST.vid; }); return '<button class="chipbtn' + (here ? ' on' : '') + '" data-fi="' + esc(it.id) + '"><b>' + esc(it.i) + '</b> ' + esc(it.n.slice(0, 26)) + (here ? '' : ' ↗') + '</button>'; }).join('') + (found.length > 24 ? '<span class="small muted">…ещё ' + (found.length - 24) + '</span>' : '') + '</div>';
     }
     h += '<div class="mp-kinds"><button class="chipbtn flt' + (!ST.kind ? ' on' : '') + '" data-kf="">Все · ' + on.length + '</button>' + Object.keys(kinds).sort(function (a, b) { return kinds[b] - kinds[a]; }).map(function (k) { return '<button class="chipbtn flt' + (ST.kind === k ? ' on' : '') + '" data-kf="' + k + '"><i class="mpdot" style="background:' + (KC[k] || '#777') + '"></i>' + esc((D.kinds[k] || k).split(' / ')[0]) + ' · ' + kinds[k] + '</button>'; }).join('') + '</div></div>';
@@ -233,7 +237,7 @@
     $('#mp-v', view).onchange = function () { goSheet(this.value); };
     function step(d) { var L = [].map.call($('#mp-v', view).options, function (o) { return o.value; }), i = L.indexOf(ST.vid); goSheet(L[(i + d + L.length) % L.length]); }
     $('#mp-pv', view).onclick = function () { step(-1); }; $('#mp-nx', view).onclick = function () { step(1); };
-    function runQ() { ST.q = $('#mp-q', view).value.trim(); ST.sel = null; ST.cab = null; var f = ST.q ? search(ST.q, ST.src) : []; if (f.length && !f.some(function (it) { return it.mk.some(function (m) { return m.v === ST.vid; }); })) ST.vid = String(f[0].mk[0].v); if (f.length === 1) ST.sel = f[0].id; RC.go('map'); }
+    function runQ() { ST.q = $('#mp-q', view).value.trim(); ST.sel = null; ST.cab = null; var f = ST.q ? search(ST.q, ST.src, RC.Exact.on()) : []; if (f.length && !f.some(function (it) { return it.mk.some(function (m) { return m.v === ST.vid; }); })) ST.vid = String(f[0].mk[0].v); if (f.length === 1) ST.sel = f[0].id; RC.go('map'); }
     $('#mp-go', view).onclick = runQ; $('#mp-q', view).onkeydown = function (e) { if (e.key === 'Enter') runQ(); };
     $('#mp-q', view).onsearch = function () { if (!this.value && ST.q) runQ(); };
     var qx = $('#mp-qx', view); if (qx) qx.onclick = function () { ST.q = ''; ST.hl = []; RC.go('map', true); };

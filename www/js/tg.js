@@ -187,7 +187,7 @@
   T.search = function (q, opt) {
     opt = opt || {};
     if (!build()) return { cases: [], terms: [], ms: 0 };
-    var t0 = Date.now(), D = DATA(), qt = tokens(q), want = machineOf(q) || opt.machine || 0;
+    var t0 = Date.now(), D = DATA(), qt = tokens(q), want = (opt.exact ? 0 : machineOf(q)) || opt.machine || 0;
     if (want) qt = qt.filter(function (t) { return t !== '#' + want && !/^станок|^станк|^стан$/.test(t); });
     var uniq = []; qt.forEach(function (t) { if (uniq.indexOf(t) < 0 && !FILLMAP[t]) uniq.push(t); });
     if (!uniq.length) qt.forEach(function (t) { if (uniq.indexOf(t) < 0) uniq.push(t); });
@@ -198,6 +198,11 @@
       if (/^[a-z]{1,3}\d/.test(w) || /^#\d{3,}/.test(w) || (w.charAt(0) !== '#' && w.length >= 5 && dfw > 0 && dfw <= IX.N * 0.002)) strongW[wi] = 1;
     });
     var score = {}, matched = {}, k1 = 1.2, b = 0.75, terms = [];
+    // 1.68: точное совпадение — сообщения, где запрос встречается целиком
+    if (opt.exact && RC.Exact) {
+      var qc = RC.Exact.clean(q); uniq = [qc]; uniq.exact = true; strongW = {}; terms = [qc];
+      for (var mi = 0; mi < D.m.length; mi++) { var n0 = (D.m[mi] ? RC.Exact.count((D.m[mi][3] || '') + ' \u2022 ' + ((D.ocr && D.ocr[D.m[mi][0]]) || ''), qc) : 0); if (n0) { score[mi] = 5 + n0; matched[mi] = { 0: 1 }; } }
+    } else
     uniq.forEach(function (w, wi) {
       var ex = expand(w), seen = {};
       Object.keys(ex).forEach(function (v) {
@@ -240,8 +245,8 @@
     if (opt.solved) list = list.filter(function (c) { return c.solvedCase; });
     list.sort(function (a, b2) { return b2.score - a.score; });
     var top = list.length ? list[0].score : 0;
-    list = list.filter(function (c) { return c.score >= top * 0.12; });
-    return { cases: list, terms: terms, ms: Date.now() - t0, machine: want, qtok: uniq };
+    if (!opt.exact) list = list.filter(function (c) { return c.score >= top * 0.12; });
+    return { exact: !!opt.exact, cases: list, terms: terms, ms: Date.now() - t0, machine: want, qtok: uniq };
   };
 
   /* ---------- похожие фото (перцептивный хэш, без интернета) ---------- */
@@ -289,6 +294,7 @@
   // подсветка по основам запроса
   function hl(text, qtok) {
     var h = esc(text); if (!qtok || !qtok.length) return h;
+    if (qtok.exact) return RC.Exact.mark(h, qtok[0]);
     return h.replace(/[A-Za-zА-Яа-яЁёЎўҚқҒғҲҳ0-9']+/g, function (w) {
       var t = tokens(w, true)[0]; if (!t) return w;
       for (var i = 0; i < qtok.length; i++) { var q = qtok[i]; if (t === q || (q.length >= 4 && (t.indexOf(q) === 0 || q.indexOf(t) === 0 && t.length >= 4))) return '<mark>' + w + '</mark>'; }
@@ -297,7 +303,7 @@
   }
   function clip(s, n) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
   function ocrOf(id) { var D = DATA(); return (D && D.ocr && D.ocr[id]) || ''; }
-  function hasHit(text, qtok) { return /<mark>/.test(hl(text, qtok)); }
+  function hasHit(text, qtok) { return /<mark[\s>]/.test(hl(text, qtok)); }
   T.ocrOf = ocrOf;
   function msgLine(i, qtok, n) {
     var m = DATA().m[i], a = DATA().authors[m[2]] || '';
@@ -510,7 +516,7 @@
   function rerender() { if (S.tab === 'tg' && VIEW) RC.go('tg', true); }
   function runSearch() {
     ST.open = -1; ST.ai = null; ST.shown = 20;
-    ST.res = ST.q.trim() ? T.search(ST.q, { solved: ST.solved }) : null;
+    ST.res = ST.q.trim() ? T.search(ST.q, { solved: ST.solved, exact: RC.Exact.on() }) : null;
     rerender();
   }
   T.query = function (q) { ST.q = q || ''; runSearch(); };
@@ -540,14 +546,15 @@
     }
     var r = ST.res;
     if (r) {
-      if (!r.cases.length) h += '<div class="empty"><p>Ничего похожего не нашлось. Попробуйте другие слова: название узла, номер станка, код ошибки.</p></div>';
+      if (r.exact) h += RC.Exact.note(ST.q);
+      if (!r.cases.length) h += '<div class="empty"><p>' + (r.exact ? 'Точного совпадения в канале нет. Снимите галочку «🎯 Точное совпадение» для поиска похожих случаев.' : 'Ничего похожего не нашлось. Попробуйте другие слова: название узла, номер станка, код ошибки.') + '</p></div>';
       else {
         h += '<div class="row" style="justify-content:space-between;align-items:center;margin:4px 2px 8px"><span class="small muted">Найдено случаев: ' + r.cases.length + (r.machine ? ' · станок ' + r.machine + ' — в начале' : '') + ' · ' + r.ms + ' мс</span>' +
           '<button id="tg-ai" style="white-space:nowrap;flex:0 0 auto"' + (ST.aiBusy ? ' disabled' : '') + '>🤖 Разобрать ИИ</button></div>';
         if (ST.aiBusy) h += '<div class="card"><span class="st-spin-i"></span> ИИ читает найденные случаи…</div>';
         if (ST.ai) h += '<div class="card tg-ai">' + (ST.ai.err ? '<div class="warnbox">ИИ не ответил: ' + esc(ST.ai.err) + '</div>' : RC.md(ST.ai.text).replace(/\[(\d{2,6})\]/g, function (m0, id) { return IX.byId[id] != null ? '<a class="tgref" data-id="' + id + '">[' + id + ']</a>' : m0; })) +
           '<div class="meta">' + esc(ST.ai.p + ' · ' + ST.ai.m) + ' · по ' + Math.min(8, r.cases.length) + ' найденным случаям. Проверяйте по переписке.</div></div>';
-        if (RC.Base) h += RC.Base.blockHtml(ST.q, { title: 'В вашей базе' });
+        if (RC.Base) h += RC.Base.blockHtml(ST.q, { title: 'В вашей базе', exact: r.exact });
         h += r.cases.slice(0, ST.shown).map(function (c, k) { return caseCard(c, r.qtok, k); }).join('');
         if (r.cases.length > ST.shown) h += '<div class="center"><button id="tg-more">Показать ещё (' + (r.cases.length - ST.shown) + ')</button></div>';
       }
@@ -610,9 +617,9 @@
   T.blockHtml = function (q, opt) {
     opt = opt || {};
     if (!q || !DATA() || S.settings.tgInApp === false) return '';
-    var r; try { r = T.search(q); } catch (e) { return ''; }
+    var r; try { r = T.search(q, { exact: !!opt.exact }); } catch (e) { return ''; }
     if (!r.cases.length) return '';
-    var min = opt.min != null ? opt.min : 5, cut = Math.max(min, r.cases[0].score * 0.45);
+    var min = opt.min != null ? opt.min : 5, cut = opt.exact ? 0 : Math.max(min, r.cases[0].score * 0.45);
     // 1.53.2: must — регулярное выражение, которое обязано встретиться в разговоре (например, номер кода ошибки)
     if (opt.must) { var D0 = DATA(); r = { cases: r.cases.filter(function (c) { var g = D0.s[c.s]; for (var i = g[0]; i <= g[1]; i++) if (opt.must.test(String(D0.m[i] && D0.m[i][3] || ''))) { c.best = i; return true; } return false; }), qtok: r.qtok }; cut = 0; if (!r.cases.length) return ''; }
     var list = r.cases.filter(function (c) { return c.score >= cut; }).slice(0, opt.n || 3);

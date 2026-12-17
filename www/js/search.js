@@ -92,6 +92,7 @@
   }
   // подсветка найденного в уже экранированном тексте сниппета: <mark class="qhit">
   function mark(html, terms) {
+    if (RC.Exact && RC.Exact.on() && terms && terms.length === 1) return RC.Exact.mark(html, terms[0]);
     var re = termRe((terms || []).map(function (t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }));
     return re ? String(html).replace(re, '$1<mark class="qhit">$2</mark>') : html;
   }
@@ -99,6 +100,7 @@
   // Основной поиск. opts: {extraWords: слова от ИИ-переписывания запроса, limit}
   function search(S, q, opts) {
     opts = opts || {};
+    if (opts.exact && RC.Exact) return searchExact(S, q, opts);
     var pq = parseQuery(S, q), scores = {}, why = {}, why_title = {};
     scoreWords(S, pq.words, 1.0, scores, true);
     scoreWords(S, pq.expanded, 0.6, scores, false);
@@ -132,6 +134,36 @@
       return { page: pg.n, printed: pg.printed, title: pg.title, score: scores[i], why: why[i] || [], snippet: snippet(pg.text, snipTerms, snipMore) };
     });
     return { results: results, devices: devices, terms: pq.terms, hlTerms: snipTerms, parsed: pq };
+  }
+
+  // 1.68: точное совпадение — все страницы, где запрос встречается целиком (без расширений и «по началу слова»)
+  function searchExact(S, q, opts) {
+    var X = RC.Exact, qc = X.clean(q), scores = {}, why = {}, devices = [];
+    var pg0 = /^\s*(\d{1,6})\s*$/.exec(qc);
+    if (pg0 && +pg0[1] >= 1 && +pg0[1] <= S.N) { scores[+pg0[1] - 1] = 100; why[+pg0[1] - 1] = ['номер страницы PDF']; }
+    var ref = /^=\d{1,3}(?:\+[A-Z]{1,3})?\/\d{1,4}[A-Za-z]?$/i.test(qc) ? S.index.printedToPage[qc.toUpperCase()] : 0;
+    if (ref >= 1 && ref <= S.N) { scores[ref - 1] = (scores[ref - 1] || 0) + 100; (why[ref - 1] = why[ref - 1] || []).push('печатный лист ' + qc.toUpperCase()); }
+    // обозначение — только если запрос целиком совпадает с ключом устройства
+    if (!/\s/.test(qc)) {
+      var k = RC.compKey(qc);
+      if (k && k.length >= 2 && Object.prototype.hasOwnProperty.call(S.index.components, k)) S.index.components[k].forEach(function (e) {
+        if (!X.test(e.d, qc) && RC.compKey(e.d) !== k) return;
+        devices.push({ key: k, d: e.d, loc: e.loc, parent: e.parent, refs: e.refs });
+        e.refs.forEach(function (r) { if (r[0] >= 1 && r[0] <= S.N) { scores[r[0] - 1] = (scores[r[0] - 1] || 0) + 7; (why[r[0] - 1] = why[r[0] - 1] || []).push('обозначение ' + e.d); } });
+      });
+    }
+    S.index.pages.forEach(function (pg, i) {
+      var n = X.count(pg.text, qc), nt = X.count((pg.title || '') + ' ' + (pg.printed || ''), qc);
+      if (n || nt) { scores[i] = (scores[i] || 0) + n + nt * 3; (why[i] = why[i] || []).push('точно: ' + (n + nt) + ' раз'); }
+    });
+    var ids = Object.keys(scores).map(Number).sort(function (a, b) { return scores[b] - scores[a] || a - b; }).slice(0, opts.limit || 200);
+    var results = ids.map(function (i) {
+      var pg = S.index.pages[i], re = X.re(qc, ''), m = re && re.exec(pg.text), sn;
+      if (m) { var a = Math.max(0, m.index + m[1].length - 60), b = Math.min(pg.text.length, m.index + m[0].length + 90); sn = (a > 0 ? '…' : '') + pg.text.slice(a, b).replace(/\s+/g, ' ') + (b < pg.text.length ? '…' : ''); }
+      else sn = pg.text.replace(/\s+/g, ' ').slice(0, 140);
+      return { page: pg.n, printed: pg.printed, title: pg.title, score: scores[i], why: why[i] || [], snippet: sn };
+    });
+    return { results: results, devices: devices, terms: [qc], hlTerms: [qc], parsed: { words: [qc], expanded: [], keys: devices.length ? [devices[0].key] : [], terms: [qc], direct: [] }, exact: true };
   }
 
   // Страницы, на которые ссылаются перекрёстные ссылки текста страницы: {page: count}

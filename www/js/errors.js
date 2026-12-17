@@ -131,9 +131,17 @@
   function prep(e) { if (!e._t) { e._t = toks(e.title); e._b = toks(e.text); e._lt = norm(e.title); e._lb = norm(e.text); } }
 
   // запрос: «214», «21-23», слова, «"точная фраза"». Возвращает [{e, score, kind}]
-  E.search = function (list, q) {
+  E.search = function (list, q, exact) {
     q = String(q || '').trim();
     if (!q) return [];
+    if (exact && RC.Exact) { // 1.68: точное совпадение — номер целиком или фраза целиком в названии/пояснении
+      var qc = RC.Exact.clean(q), kq = RC.Codes.norm(qc), ox = [];
+      list.forEach(function (e) {
+        if (kq && /^\d+$/.test(qc) ? (e.key === kq) : RC.Exact.test(e.code + ' \u2022 ' + e.title, qc)) ox.push({ e: e, score: 1000, kind: 'точно в названии' });
+        else if (RC.Exact.test(e.text, qc)) ox.push({ e: e, score: 500, kind: 'точно в пояснении' });
+      });
+      return ox.sort(function (a, b) { return b.score - a.score; }).slice(0, 200);
+    }
     var out = [], phrase = null, m = /"([^"]{2,})"/.exec(q) || /«([^»]{2,})»/.exec(q);
     if (m) { phrase = norm(m[1]).replace(/\s+/g, ' ').trim(); q = q.replace(m[0], ' ').trim(); }
     var key = RC.Codes.norm(q), numOnly = /^\d{1,4}$/.test(key), range = /^(\d{1,4})\s*[-–—]\s*(\d{1,4})$/.exec(q);
@@ -205,7 +213,7 @@
   };
 
   function draw(view, doc, docs, Sx, R) {
-    var res = ES.q ? E.search(R.ents, ES.q) : R.ents.map(function (e) { return { e: e, score: 0, kind: '' }; });
+    var exq = RC.Exact.on() && !!String(ES.q || '').trim(), res = ES.q ? E.search(R.ents, ES.q, exq) : R.ents.map(function (e) { return { e: e, score: 0, kind: '' }; });
     var h = '<div class="card">' +
       (docs.length > 1 ? '<select id="e-doc">' + docs.map(function (d) { return '<option value="' + d.id + '"' + (d.id === doc.id ? ' selected' : '') + '>' + esc(d.name) + '</option>'; }).join('') + '</select><div class="row" style="margin-top:4px">' + RC.DocAdd.gbtn('➕ Добавить документы (насовсем / временно)') + '</div>' : '<b>' + esc(doc.name) + '</b>') +
       '<div class="small muted" style="margin-top:4px">' + (R.mode === 'list' ? 'Найдено записей: <b>' + R.ents.length + '</b> · стр. ' + R.from + '–' + R.to + (R.manual ? ' (диапазон задан вручную)' : ' (определено автоматически)') :
@@ -215,6 +223,7 @@
     if (R.mode === 'none') h += '<div class="warnbox">В документе не найдено ни списка записей («214 НАЗВАНИЕ» + пояснение), ни таблицы «код | описание». Если список есть, но не распознан, задайте диапазон страниц вручную. Если это отсканированные страницы — сначала распознайте текст (OCR) в свойствах документа.</div>';
     else {
       var shown = res.slice(0, ES.more);
+      if (exq) h += RC.Exact.note(ES.q);
       h += '<div class="small muted" style="margin:4px 2px">' + (ES.q ? 'Найдено: <b>' + res.length + '</b>' + (res.length >= 200 ? ' (показаны первые 200)' : '') : 'Все записи по порядку номеров') + '</div>';
       if (ES.q && !res.length) h += '<div class="card"><div class="small">Ничего не найдено в списке кодов. Это не значит, что кода нет в оборудовании: проверьте номер на экране терминала, попробуйте другие слова или поищите по тексту документа.</div><div class="row" style="margin-top:8px"><button id="e-txt">Искать по тексту документа</button></div></div>';
       shown.forEach(function (x, i) {

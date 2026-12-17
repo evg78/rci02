@@ -39,10 +39,15 @@
   }
   B.count = function () { return build().length; };
   B.all = function () { return build(); };
-  B.search = function (q) {
+  B.search = function (q, exact) {
     var L = build().filter(function (e) { return ST.src === 'all' || e.k === ST.src; });
     q = String(q || '').trim().toLowerCase().replace(/ё/g, 'е');
     if (!q) return L.map(function (e) { return { e: e, score: 0 }; });
+    if (exact && RC.Exact) { // 1.68: номер — только этот код; текст — фраза целиком
+      var qc = RC.Exact.clean(q), num = /^\d+$/.test(qc);
+      return L.filter(function (e) { return num ? String(e.code) === qc || (/^\d+$/.test(String(e.code)) && Number(e.code) === Number(qc)) : RC.Exact.test([e.code, e.ru, e.en, e.uz, e.desc, (e.acts || []).join(' \u2022 ')].join(' \u2022 '), qc); })
+        .map(function (e) { return { e: e, score: 1 }; });
+    }
     var m = /^"(.+)"$/.exec(q), words = m ? [m[1]] : q.split(/\s+/).filter(Boolean), res = [];
     var W = RC.Weaver, extra = [];
     // слова вопроса по-русски → английские термины офлайн-словаря (если есть)
@@ -81,7 +86,7 @@
   }
   B.doc = errDoc;
   B.draw = function (view, hasDocs) {
-    var res = B.search(ST.q), shown = res.slice(0, ST.more);
+    var ex = RC.Exact.on() && !!String(ST.q || '').trim(), res = B.search(ST.q, ex), shown = res.slice(0, ST.more);
     var h = '<div class="card"><b>Встроенный справочник сообщений</b>' +
       '<div class="small muted" style="margin-top:4px">' + B.count() + ' сообщений: каталог CRP (русский перевод руководства, стр. 174–286), файлы терминала VDW (RU/EN) и сообщения с ваших фото экранов — новый HMI (MLC:…), окна загрузки Windows HMI, CAN-диагностика. Работает без документов и без ИИ.</div>' +
       (hasDocs ? '<div class="row" style="margin-top:6px"><button id="eb-doc">📄 Список кодов из моего документа</button></div>' : '') +
@@ -89,11 +94,12 @@
       '<div class="row wrap" style="margin-top:6px;gap:6px">' + [['all', 'Все'], ['CRP', 'Каталог CRP'], ['VDW', 'Файлы VDW'], ['HMI', '🖥 Экраны HMI']].map(function (x) { return '<button data-src="' + x[0] + '"' + (ST.src === x[0] ? ' class="pri"' : '') + '>' + x[1] + '</button>'; }).join('') + (ST.q ? '<button id="eb-clr">Сбросить</button>' : '') + '</div></div>';
     h += '<div class="row" style="margin:4px 2px;align-items:center;gap:6px"><span class="small muted" style="flex:1">' + (ST.q ? 'Найдено: <b>' + res.length + '</b>' + (res.length >= 300 ? ' (первые 300)' : '') : 'Все записи по порядку (' + res.length + ')') + '</span>' +
       (RC.Share && res.length ? RC.Share.btn(function () { return errDoc(shown.map(function (x) { return x.e; }), ST.q ? 'Сообщения по запросу «' + ST.q + '»' : 'Справочник сообщений'); }) : '') + '</div>';
-    if (ST.q && RC.Base) h += RC.Base.blockHtml(ST.q, { title: 'В вашей базе' });
+    if (ex) h += RC.Exact.note(ST.q);
+    if (ST.q && RC.Base) h += RC.Base.blockHtml(ST.q, { title: 'В вашей базе', exact: ex });
     // для номера — только разговоры, где этот номер действительно упоминается
     // 1.55.0: коды приводов и модулей (Vacon F14, Lenze OC1, светодиоды…) — из раздела «В сети»
     if (ST.q && RC.Net && RC.Net.hitsHtml) h += RC.Net.hitsHtml(ST.q.trim());
-    if (ST.q && RC.TG && RC.TG.blockHtml) { var qn = /^\d+$/.test(ST.q.trim()) ? ST.q.trim() : ''; h += RC.TG.blockHtml(qn ? 'ошибка ' + qn + ' ' + qn : ST.q, qn ? { title: 'Было в канале: упоминается «' + qn + '»', must: new RegExp('(^|\\D)' + qn + '(\\D|$)') } : { title: 'Было в канале', min: 4 }); }
+    if (ST.q && RC.TG && RC.TG.blockHtml) { var qn = /^\d+$/.test(ST.q.trim()) ? ST.q.trim() : ''; h += RC.TG.blockHtml(ex ? ST.q : qn ? 'ошибка ' + qn + ' ' + qn : ST.q, ex ? { title: 'Было в канале (точно «' + ST.q.trim() + '»)', exact: true } : qn ? { title: 'Было в канале: упоминается «' + qn + '»', must: new RegExp('(^|\\D)' + qn + '(\\D|$)') } : { title: 'Было в канале', min: 4 }); }
     if (ST.q && !res.length) h += '<div class="card"><div class="small">Ничего не найдено. Попробуйте другое слово или номер; это не значит, что сообщения нет на станке.</div></div>';
     shown.forEach(function (x) {
       var e = x.e, open = !!ST.open[e.id], own = !!(e.desc || e.acts.length);

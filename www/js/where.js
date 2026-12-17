@@ -69,7 +69,9 @@
 
   function tokens(q) { return nrm(q).replace(/[«»"]/g, ' ').split(/\s+/).filter(Boolean); }
   function stem(w) { return w.length > 5 ? w.slice(0, w.length - 2) : (w.length > 4 ? w.slice(0, w.length - 1) : w); }
+  var EXQ = null; // 1.68: точное совпадение — запрос целиком
   function matchScore(low, nl, idl, toks) {
+    if (EXQ) return idl && RC.Exact.test(idl, EXQ) ? 100 : RC.Exact.test(nl, EXQ) ? 6 : RC.Exact.test(low, EXQ) ? 2 : 0;
     var sc = 0;
     for (var i = 0; i < toks.length; i++) {
       var t = toks[i].replace(/^[+\-]+/, ''), st = stem(t);
@@ -82,8 +84,9 @@
     }
     return sc || 0;
   }
-  function search() {
+  function search(noExact) {
     var x = build(), toks = tokens(ST.q), f = ST.f, res = [];
+    EXQ = !noExact && RC.Exact.on() && toks.length ? RC.Exact.clean(ST.q) : null;
     if (!toks.length && !f && !ST.area) return null;
     var onI = srcOn(ELEC), wantI = onI && f !== 'mech' && f !== 'cable' && f !== 'term' && f !== 'dev', wantD = srcOn(['mlc']) && (!f || f === 'dev') && !ST.area, wantM = (!f || f === 'mech'), wantC = onI && (f === 'cable' || (!f && toks.length > 0)), wantT = srcOn(['hmi']) && (f === 'term' || (!f && toks.length > 0));
     if (wantI) x.items.forEach(function (it) {
@@ -207,7 +210,7 @@
       h += '<div class="card"><div class="small"><b>Быстрый поиск</b></div><div class="row wrap" style="gap:6px;margin-top:6px">' + QUICK.map(function (q) { return '<button class="chipbtn" data-q="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div></div>';
       h += note();
     } else {
-      h += '<div class="small muted" style="margin:4px 2px">Найдено: <b>' + res.length + '</b>' + (res.length ? '' : ' — попробуйте другое слово (по-русски или обозначение вроде S254, Y4, M1)' + (srcAll() ? '.' : ' или включите больше источников в «Где искать».')) + '</div>';
+      h += '<div class="small muted" style="margin:4px 2px">Найдено: <b>' + res.length + '</b>' + (EXQ ? ' · 🎯 точное совпадение «' + esc(EXQ) + '»' : '') + (res.length ? '' : ' — попробуйте другое слово (по-русски или обозначение вроде S254, Y4, M1)' + (srcAll() ? '.' : ' или включите больше источников в «Где искать».')) + '</div>';
       res.slice(0, ST.more).forEach(function (r) { h += card(r); });
       if (res.length > ST.more) h += '<div class="row" style="margin:8px 0"><button id="w-more" style="flex:1">Показать ещё (' + (res.length - ST.more) + ')</button></div>';
       h += note();
@@ -387,7 +390,7 @@
     return { title: c.n, sub: '📍 Где что · устройство контроллера MLC · ' + c.gr, items: items, warn: 'Номер события — внутренний номер в контроллере, он не равен коду ошибки на терминале. Источник: devices_messages.csv (Devices.xml контроллера).' };
   }
   // поиск для других разделов («Распознать»): без учёта фильтров экрана
-  W.find = function (q) { var s0 = { q: ST.q, f: ST.f, area: ST.area, src: ST.src }; ST.q = String(q || ''); ST.f = ''; ST.area = ''; ST.src = null; try { return search() || []; } catch (e) { return []; } finally { ST.q = s0.q; ST.f = s0.f; ST.area = s0.area; ST.src = s0.src; } };
+  W.find = function (q) { var s0 = { q: ST.q, f: ST.f, area: ST.area, src: ST.src }; ST.q = String(q || ''); ST.f = ''; ST.area = ''; ST.src = null; try { return search(true) || []; } catch (e) { return []; } finally { ST.q = s0.q; ST.f = s0.f; ST.area = s0.area; ST.src = s0.src; } };
   // для «Распознать» → «Определитель»: элементы по типу, зоне, станку и словам (данные справочника «Где что»)
   W.kinds = function () { return D.kinds; };
   W.zoneName = function (z) { return String(D.zones[z] || z || '—'); };

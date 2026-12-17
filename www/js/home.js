@@ -11,9 +11,10 @@
   // коды: число сравнивается целиком с учётом ведущих нулей (0264 = 264); текст — все слова в названии/описании
   H.codes = function (q) {
     q = H.norm(q); if (!q || !RC.ErrorsBuiltin) return [];
-    var num = /^\d+$/.test(q), words = q.split(/\s+/);
+    var num = /^\d+$/.test(q), words = q.split(/\s+/), ex = RC.Exact.on();
     return RC.ErrorsBuiltin.all().filter(function (e) {
       if (num) return /^\d+$/.test(String(e.code)) && Number(e.code) === Number(q);
+      if (ex) return RC.Exact.test([e.code, e.ru, e.en, e.desc].join(' \u2022 '), q);
       var t = H.norm([e.code, e.ru, e.en, e.desc].join(' '));
       return words.every(function (w) { return t.indexOf(w) >= 0; });
     });
@@ -24,7 +25,7 @@
     var ds = (m ? RC.Machines.docs(m) : S.docs).filter(function (d) { return d.status === 'ready' && d.kind !== 'image'; }).slice(0, 25);
     return Promise.all(ds.map(function (d) {
       return RC.getSearcher(d.id).then(function (Sx) {
-        var r = RC.Search.search(Sx, q); return (r.results || []).slice(0, 3).map(function (x) { return { doc: d, page: x.page, score: x.score || 0, title: x.title || '', printed: x.printed || '', snippet: x.snippet || '', terms: r.terms || [] }; });
+        var r = RC.Search.search(Sx, q, RC.Exact.on() ? { exact: true, limit: 30 } : {}); return (r.results || []).slice(0, 3).map(function (x) { return { doc: d, page: x.page, score: x.score || 0, title: x.title || '', printed: x.printed || '', snippet: x.snippet || '', terms: r.terms || [] }; });
       }, function () { return []; });
     })).then(function (a) { return [].concat.apply([], a).sort(function (x, y) { return y.score - x.score; }).slice(0, n || 6); });
   };
@@ -35,12 +36,12 @@
   function results(view) {
     var out = view.querySelector('#hm-res'); if (!out) return;
     var q = ST.q.trim(); if (!q) { out.innerHTML = ''; return; }
-    var hits = H.codes(q), h = '';
+    var hits = H.codes(q), h = RC.Exact.on() ? RC.Exact.note(q) : '';
     h += '<div class="card"><b>⚠️ Коды ошибок: ' + hits.length + '</b>' + (hits.length ? hits.slice(0, 6).map(function (e) {
       return '<div class="item tap" data-hm="code" data-c="' + esc(e.code) + '"><div style="flex:1;min-width:0"><b>' + esc(e.code) + '</b> · ' + esc(e.ru || e.en) + '<div class="small muted">' + esc(e.k + (e.page ? ' · печатная стр. ' + e.page : '') + (e.tr ? ' · перевод' : '')) + '</div></div></div>';
     }).join('') + (hits.length > 6 ? '<div class="small muted">и ещё ' + (hits.length - 6) + ' — в «Кодах ошибок»</div>' : '') : '<div class="small muted">Нет в каталоге кодов.</div>') + '<div class="small muted" style="margin-top:4px">Совпадение кода в каталоге другой модели — подсказка, не подтверждение причины.</div></div>';
     h += '<div class="card" id="hm-docs"><b>📄 Документы' + ((RC.Machines && RC.Machines.active()) ? ' станка «' + esc(RC.Machines.active().name) + '»' : '') + '</b><div class="small muted">Ищу…</div></div>';
-    h += (RC.TG && RC.TG.blockHtml ? RC.TG.blockHtml(q, { title: 'Было в канале', n: 3, must: /^\d{3,}$/.test(q) ? new RegExp('(^|\\D)' + q + '(\\D|$)') : null }) : '');
+    h += (RC.TG && RC.TG.blockHtml ? RC.TG.blockHtml(q, { title: 'Было в канале', n: 3, exact: RC.Exact.on(), must: RC.Exact.on() ? null : /^\d{3,}$/.test(q) ? new RegExp('(^|\\D)' + q + '(\\D|$)') : null }) : '');
     h += '<div class="row wrap" style="gap:6px;margin:6px 0"><button data-hm="where">📍 Где что</button><button data-hm="base">🗄 База</button><button data-hm="chat">💬 Спросить ИИ</button><button class="pri" data-hm="diag">🩺 Создать журнал проверки</button></div>';
     out.innerHTML = h;
     var tok = ST.tok = {};

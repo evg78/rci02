@@ -93,13 +93,14 @@
     [].forEach.call(view.querySelectorAll('[data-sgl]'), function (b) { b.onclick = function (e) { e.stopPropagation(); ST.lang = b.getAttribute('data-sgl'); save(); RC.go('sig', true); }; });
   }
   function nrm(s) { return String(s || '').toLowerCase().replace(/ё/g, 'е'); }
+  function has(s, q) { return RC.Exact && RC.Exact.on() ? RC.Exact.test(s, q) : s.indexOf(q) >= 0; } // 1.68
   function unitText(u) { var a = [u.t, ttl(u), u.s, u.d || '']; (u.g || []).forEach(function (gr) { a.push(gr[0]); }); return nrm(a.join(' ')); }
   function listHtml() {
     var d = D(), q = nrm(ST.q).trim(), x = ix(), h = '';
     if (ST.tab === 'units') {
       KO.forEach(function (k) {
         var L0 = [];
-        d.U.forEach(function (u, i) { if (u.k !== k) return; if (q && unitText(u).indexOf(q) < 0 && !matchRows(u, q)) return; L0.push([u, i]); });
+        d.U.forEach(function (u, i) { if (u.k !== k) return; if (q && !has(unitText(u), q) && !matchRows(u, q)) return; L0.push([u, i]); });
         if (!L0.length) return;
         h += '<details class="card ci-grp"' + (q || k !== 'term' ? ' open' : '') + '><summary><b>' + KN[k][0] + ' ' + L(KN[k][1], KN[k][2]) + '</b> <span class="small muted">' + L0.length + '</span></summary>' +
           L0.map(function (a) { var u = a[0], na = activeRows(u); return '<div class="ci-li" data-sgu="' + a[1] + '"><span class="chip">' + esc(u.s) + '</span><span class="ci-ln">' + esc(ttl(u)) + (u.d ? ' <span class="small muted">' + esc(u.d) + '</span>' : '') + '<br><span class="small muted">' + L('стр. ', 'p. ') + u.p + ' · ' + cnt(u) + L(' выводов', ' pins') + '</span></span>' + (na ? '<span class="sg-badge">⚡' + na + '</span>' : '<span class="ci-go">›</span>') + '</div>'; }).join('') + '</details>';
@@ -108,7 +109,7 @@
     }
     var devs = x.devs;
     if (ST.tab === 'act') devs = devs.filter(function (v) { return act()[v]; });
-    if (q) devs = devs.filter(function (v) { return nrm(v + ' ' + bomN(v) + ' ' + devName(v)).indexOf(q) >= 0 || x.dev[v].some(function (o) { var r = rowOf(o); return r && nrm(r[2] + ' ' + tr(r[2])).indexOf(q) >= 0; }); });
+    if (q) devs = devs.filter(function (v) { return has(nrm(v + ' ' + bomN(v) + ' ' + devName(v)), q) || x.dev[v].some(function (o) { var r = rowOf(o); return r && has(nrm(r[2] + ' ' + tr(r[2])), q); }); });
     if (ST.tab === 'act' && !devs.length) return '<div class="card small muted">' + L('Пока ничего не сработало. Откройте датчик или вывод платы и нажмите «⚡ Сработал».', 'Nothing triggered yet. Open a sensor or a board pin and press «⚡ Triggered».') + '</div>';
     var by = {}; devs.forEach(function (v) { (by[letter(v)] = by[letter(v)] || []).push(v); });
     if (ST.tab === 'act') h += '<div class="row" style="justify-content:flex-end;margin-bottom:6px"><button class="small" data-sgclr="1">↺ ' + L('Всё в норму', 'Reset all') + '</button></div>';
@@ -120,7 +121,7 @@
     return h || '<div class="card small muted">' + L('Ничего не найдено.', 'Nothing found.') + '</div>';
   }
   function cnt(u) { var n = 0; (u.g || []).forEach(function (g0) { n += g0[2].length; }); return n + (u.o ? u.o.length : 0); }
-  function matchRows(u, q) { return (u.g || []).some(function (g0) { return g0[2].some(function (r) { return nrm(r[0] + ' ' + r[2] + ' ' + tr(r[2]) + ' ' + devsOf(r[1], r[2]).join(' ')).indexOf(q) >= 0; }); }) || (u.o || []).some(function (p) { return nrm(p[2] + ' ' + devsOf(p[1], p[2]).join(' ')).indexOf(q) >= 0; }); }
+  function matchRows(u, q) { return (u.g || []).some(function (g0) { return g0[2].some(function (r) { return has(nrm(r[0] + ' ' + r[2] + ' ' + tr(r[2]) + ' ' + devsOf(r[1], r[2]).join(' ')), q); }); }) || (u.o || []).some(function (p) { return has(nrm(p[2] + ' ' + devsOf(p[1], p[2]).join(' ')), q); }); }
   function activeRows(u) { var n = 0; (u.g || []).forEach(function (g0) { g0[2].forEach(function (r) { if (isOn(r[1], r[2])) n++; }); }); (u.o || []).forEach(function (p) { if (isOn(p[1], p[2])) n++; }); return n; }
   function rowOf(o, m) { var d = D(m), u = d.U[o.u]; if (!u) return null; if (o.o != null) { var p = u.o[o.o]; return p ? ['O' + p[0], p[1], p[2]] : null; } return u.g[o.g] && u.g[o.g][2][o.r]; }
 

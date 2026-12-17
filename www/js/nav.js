@@ -47,7 +47,7 @@
       var q = filter.toLowerCase().trim();
       [].forEach.call(box.querySelectorAll('[data-nt]'), function (b) {
         var text = (b.textContent + ' ' + (aliases[b.getAttribute('data-nt')] || '')).toLowerCase();
-        b.style.display = text.indexOf(q) >= 0 ? '' : 'none';
+        b.style.display = (RC.Exact.on() && q ? RC.Exact.test(text, q) : text.indexOf(q) >= 0) ? '' : 'none';
       });
     }
     input.value = filter; applyFilter();

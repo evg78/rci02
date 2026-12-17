@@ -141,7 +141,11 @@
     return Promise.all(sel.map(function (d) { return RC.getSearcher(d.id).then(function (Sx) { return { doc: d, Sx: Sx }; }); })).then(function (list) {
       var ok = list.filter(function (x) { return x.Sx && x.Sx.index && x.Sx.index.pages; });
       var noIdx = list.filter(function (x) { return !x.Sx || !x.Sx.index; }).map(function (x) { return x.doc.name; });
-      var r = W.search(ok, q, { limit: 40 });
+      var ex = RC.Exact.on(), r = W.search(ok, q, ex ? { limit: 400, min: 0, spread: 999, perDoc: 400 } : { limit: 40 });
+      if (ex) { // 1.68: точное совпадение — только страницы, где вопрос/фраза встречается целиком
+        r.hits = r.hits.filter(function (h) { var pg = h.Sx.index.pages[h.i] || {}; return RC.Exact.test((pg.text || '') + ' \u2022 ' + (pg.title || '') + ' \u2022 ' + (pg.printed || ''), q); }).slice(0, 60);
+        r.hits.forEach(function (h) { h.sure = true; }); r.exact = true;
+      }
       r.noIdx = noIdx; r.list = ok; r.q = q;
       return r;
     });
@@ -180,7 +184,7 @@
     var mic = RC.Voice && RC.Voice.enabled() && RC.Voice.available();
     var h = '<div class="card"><b>🧵 Вопрос ткача</b>' +
       '<div class="small muted" style="margin:2px 0 6px">Спросите, как на терминале или станке: «хочу поменять скорость», «включить маслонасос», «где клапан воздуха».</div>' +
-      '<div class="row" style="align-items:flex-start;gap:6px"><textarea id="w-q" rows="2" placeholder="Ваш вопрос (или прикрепите фото 📷)…" style="flex:1;resize:vertical;min-height:44px">' + esc(WS.q) + '</textarea><button id="w-pic" title="Прикрепить фото: экран, пульт, узел" aria-label="Прикрепить фото">📷</button>' + (mic ? '<button id="w-mic" title="Голосовой ввод" aria-label="Голосовой ввод">🎤</button>' : '') + '</div>' +
+      '<div class="row" style="align-items:flex-start;gap:6px"><textarea id="w-q" data-exq-go="w-find" rows="2" placeholder="Ваш вопрос (или прикрепите фото 📷)…" style="flex:1;resize:vertical;min-height:44px">' + esc(WS.q) + '</textarea><button id="w-pic" title="Прикрепить фото: экран, пульт, узел" aria-label="Прикрепить фото">📷</button>' + (mic ? '<button id="w-mic" title="Голосовой ввод" aria-label="Голосовой ввод">🎤</button>' : '') + '</div>' +
       (RC.Attach ? RC.Attach.strip(WS.pics || [], 'w-pics') + (WS.pics && WS.pics.length ? '<div class="small muted" style="margin-top:2px">📷 «Спросить ИИ» отправит фото ИИ вместе с вопросом. Для «Найти» без интернета: <a href="#" id="w-ocr">🔤 текст с фото в вопрос</a></div>' : '') : '') +
       '<div class="row wrap" style="margin-top:8px"><button class="pri" id="w-find">🔎 Найти в документах</button><button id="w-ai">🤖 Спросить ИИ</button>' + (WS.q || WS.res ? '<button id="w-clr">Сбросить</button>' : '') + '</div>' +
       '<label class="row small" style="gap:8px;margin-top:8px;align-items:flex-start"><input type="checkbox" id="w-tr"' + (trOn() ? ' checked' : '') + '> <span>🌐 Переводить через ИИ: вопрос → английские термины для поиска, английский текст руководств → русский</span></label>' +
@@ -304,6 +308,7 @@
     var pq = r.pq, hits = r.hits.filter(function (x) { return !WS.filt || x.doc.id === WS.filt; });
     var h = '', tq = W.trCache[W.normQ(r.q || WS.q)];
     if (WS.stat) h += '<div class="status">🌐 ' + esc(WS.stat) + '</div>';
+    if (r.exact) h += RC.Exact.note(r.q || WS.q);
     if (tq) h += '<div class="small muted" style="margin-bottom:6px;overflow-wrap:anywhere">🌐 Вопрос переведён для поиска по английским руководствам' + (tq.en ? ': «' + esc(tq.en) + '»' : '') + ' · термины: ' + tq.kw.map(esc).join(' · ') + '</div>';
     if (TR.note && trOn() && r.hits.some(function (x) { return TR.needs(x.passage.text); })) h += '<div class="small muted" style="margin-bottom:6px">🌐 Перевод через ИИ недоступен или неполный: ' + esc(TR.note) + '. Работает офлайн-словарь станка.</div>';
     if (r.noIdx && r.noIdx.length) h += '<div class="warnbox" style="margin-bottom:8px">Не проиндексированы (в поиске не участвуют): ' + r.noIdx.map(esc).join(', ') + '</div>';
