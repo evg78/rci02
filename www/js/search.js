@@ -6,9 +6,9 @@
   var REFRE = /=\d{1,3}(?:\+[A-Z]{1,3})?\/\d{1,4}[A-Za-z]?(?:\.[a-z0-9])?/g;
 
   function build(index) {
-    var inv = {}, lens = [], total = 0, N = index.pages.length;
+    var inv = Object.create(null), lens = [], total = 0, N = index.pages.length;
     index.pages.forEach(function (pg, i) {
-      var toks = RC.tokenize(pg.text), tf = {};
+      var toks = RC.tokenize(pg.text), tf = Object.create(null);
       var tt = RC.tokenize((pg.title || '') + ' ' + (pg.printed || ''));
       for (var r = 0; r < 3; r++) toks = toks.concat(tt); // заголовок страницы весомее
       toks.forEach(function (t) { tf[t] = (tf[t] || 0) + 1; });
@@ -25,21 +25,21 @@
     var out = { direct: [], words: [], expanded: [], keys: [], terms: [] };
     var m;
     var low = q.toLowerCase();
-    var pg = /(?:стр(?:аниц\w*)?\.?|page|p\.)\s*(\d{1,3})\b/i.exec(q) || /^\s*(\d{1,3})\s*$/.exec(q);
+    var pg = /(?:стр(?:аниц\w*)?\.?|page|p\.)\s*(\d{1,6})\b/i.exec(q) || /^\s*(\d{1,6})\s*$/.exec(q);
     if (pg && +pg[1] >= 1 && +pg[1] <= S.N) out.direct.push({ page: +pg[1], why: 'номер страницы PDF' });
     var re = /=\d{1,3}(?:\+[A-Z]{1,3})?\/\d{1,4}[A-Za-z]?(?:\.[a-z0-9])?/g;
     while ((m = re.exec(q.toUpperCase()))) {
       var ref = m[0].replace(/\.(\d)$/, '');
       var p = S.index.printedToPage[ref] || S.index.printedToPage[m[0]];
-      if (p) out.direct.push({ page: p, why: 'печатный лист ' + ref });
+      if (p >= 1 && p <= S.N) out.direct.push({ page: p, why: 'печатный лист ' + ref });
     }
     out.words = RC.tokenize(q);
     out.expanded = RC.tokenize(RC.expandRu(low));
     // обозначения: любое слово запроса, совпавшее с ключом индекса устройств
-    var seen = {};
+    var seen = Object.create(null);
     q.split(/[\s,;()«»"]+/).forEach(function (w) {
       var k = RC.compKey(w);
-      if (k && k.length >= 2 && S.index.components[k] && !seen[k]) { seen[k] = 1; out.keys.push(k); }
+      if (k && k.length >= 2 && Object.prototype.hasOwnProperty.call(S.index.components, k) && !seen[k]) { seen[k] = 1; out.keys.push(k); }
     });
     out.terms = out.keys.slice();
     out.words.forEach(function (w) { if (/\d/.test(w) && out.terms.indexOf(w) < 0) out.terms.push(w); });
@@ -47,7 +47,7 @@
   }
 
   function scoreWords(S, words, weight, scores, prefix) {
-    var seenTok = {};
+    var seenTok = Object.create(null);
     words.forEach(function (w) {
       if (seenTok[w]) return; seenTok[w] = 1;
       var cands = [[w, 1]];
@@ -86,11 +86,11 @@
     scoreWords(S, pq.expanded, 0.6, scores, false);
     if (opts.extraWords) scoreWords(S, RC.tokenize(opts.extraWords), 0.8, scores, true);
     // Заголовок листа — самый надёжный признак темы: бонус за каждое совпавшее слово
-    var qset = {};
+    var qset = Object.create(null);
     pq.words.concat(pq.expanded, opts.extraWords ? RC.tokenize(opts.extraWords) : []).forEach(function (w) { if (w.length >= 3) qset[w] = 1; });
     S.index.pages.forEach(function (pg, i) {
       if (!pg.title) return;
-      var tt = RC.tokenize(pg.title), hit = 0, seenT = {};
+      var tt = RC.tokenize(pg.title), hit = 0, seenT = Object.create(null);
       tt.forEach(function (t) { if (qset[t] && !seenT[t]) { seenT[t] = 1; hit++; } });
       if (hit) { scores[i] = (scores[i] || 0) + 3.2 * hit; (why_title[i] = 1); }
     });
@@ -99,7 +99,7 @@
       S.index.components[k].forEach(function (e) {
         devices.push({ key: k, d: e.d, loc: e.loc, parent: e.parent, refs: e.refs });
         var pagesSeen = {};
-        e.refs.forEach(function (r) { if (r[0]) pagesSeen[r[0]] = (pagesSeen[r[0]] || 0) + 1; });
+        e.refs.forEach(function (r) { if (r[0] >= 1 && r[0] <= S.N) pagesSeen[r[0]] = (pagesSeen[r[0]] || 0) + 1; });
         Object.keys(pagesSeen).forEach(function (p) {
           scores[p - 1] = (scores[p - 1] || 0) + 7 + Math.min(3, pagesSeen[p]);
           (why[p - 1] = why[p - 1] || []).push('обозначение ' + e.d);
@@ -123,7 +123,7 @@
     while ((m = REFRE.exec(txt))) {
       var ref = m[0].replace(/\.\d$/, '');
       var p = S.index.printedToPage[ref] || S.index.printedToPage[m[0]];
-      if (p && p !== pageNo) out[p] = (out[p] || 0) + 1;
+      if (p >= 1 && p <= S.N && p !== pageNo) out[p] = (out[p] || 0) + 1;
     }
     return out;
   }

@@ -2,7 +2,7 @@
 """Сборка Assistant без исходников Java: берётся classes.dex/res/resources.arsc из 1.28.1,
 подменяются assets/www, в бинарном манифесте меняются versionCode/versionName (той же длины)."""
 import sys, os, zipfile, struct, subprocess, re
-ROOT = '/tmp/proj'
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 1.65.0: корень — рядом со скриптом (работает из любой папки, в т. ч. из клона GitHub)
 code, name = int(sys.argv[1]), sys.argv[2]
 out = sys.argv[3] if len(sys.argv) > 3 else ROOT + '/build/RCi02-Assistant.apk'
 man = bytearray(open(ROOT + '/base/AndroidManifest.xml', 'rb').read())
@@ -40,7 +40,7 @@ with zipfile.ZipFile(tmp, 'w') as z:
 al = out + '.aligned'
 subprocess.check_call(['zipalign', '-f', '-p', '4', tmp, al])
 # пароль ключа подписи не хранится в коде: переменная RCI02_KS_PASS или файл keystore/pass.txt (оба вне репозитория)
-KS_PASS = os.environ.get('RCI02_KS_PASS') or open(ROOT + '/keystore/pass.txt').read().strip()
+KS_PASS = os.environ.get('RCI02_KS_PASS') or os.environ.get('RCI_KEYSTORE_PASSWORD') or open(ROOT + '/keystore/pass.txt').read().strip()
 subprocess.check_call(['apksigner', 'sign', '--ks', ROOT + '/keystore/assistant2.jks', '--ks-pass', 'env:RCI02_KS_PASS_RUN', '--out', out, al], env=dict(os.environ, RCI02_KS_PASS_RUN=KS_PASS))
 os.remove(tmp); os.remove(al)
 print('OK', out, os.path.getsize(out))

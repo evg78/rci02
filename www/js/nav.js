@@ -4,11 +4,12 @@
   'use strict';
   var RC = g.RC, S = RC.S;
   var N = RC.Nav = {};
+  var filter = '';
   var DEF = ['docs', 'chat', 'search', 'tg', 'base'], MAXP = 6, edit = false;
   function all() { return [].map.call(document.querySelectorAll('#tabs button[data-tab]'), function (b) { return { id: b.getAttribute('data-tab'), icon: b.querySelector('span').textContent, name: b.textContent.replace(b.querySelector('span').textContent, '').trim(), el: b }; }); }
   function pins() {
     var p = S.settings && Array.isArray(S.settings.navPins) ? S.settings.navPins : DEF, ids = all().map(function (x) { return x.id; });
-    p = p.filter(function (x) { return ids.indexOf(x) >= 0; });
+    p = p.filter(function (x, i) { return ids.indexOf(x) >= 0 && p.indexOf(x) === i; });
     return p.length ? p.slice(0, MAXP) : DEF;
   }
   N.pins = pins;
@@ -30,16 +31,27 @@
     more.title = 'Все разделы';
   };
   N.open = function () {
-    edit = false; render();
+    edit = false; filter = ''; render();
   };
   function render() {
     var p = pins(), cur = current();
-    var h = '<div class="navsheet-h"><b>' + (edit ? 'Закрепите до ' + MAXP + ' разделов в нижнем меню' : 'Все разделы') + '</b><button id="nav-edit" class="small">' + (edit ? '✓ Готово' : '✏️ Настроить') + '</button></div><div class="navgrid">' +
+    var h = '<div class="navsheet-h"><b>' + (edit ? 'Закрепите до ' + MAXP + ' разделов в нижнем меню' : 'Все разделы') + '</b><button id="nav-edit" class="small">' + (edit ? '✓ Готово' : '✏️ Настроить') + '</button></div><input id="nav-filter" type="search" placeholder="Найти раздел…" aria-label="Поиск раздела" style="width:100%;margin:8px 0"><div class="navgrid">' +
       all().map(function (x) {
         var pinned = p.indexOf(x.id) >= 0;
         return '<button class="navtile' + (x.id === cur ? ' on' : '') + (edit && pinned ? ' pin' : '') + '" data-nt="' + x.id + '"><span>' + x.icon + '</span>' + RC.esc(x.name) + (edit ? '<i>' + (pinned ? '📌' : '＋') + '</i>' : (pinned ? '<i class="pinmark">📌</i>' : '')) + '</button>';
       }).join('') + '</div>' + (edit ? '<div class="small muted" style="margin-top:8px">📌 — в нижнем меню (по порядку нажатия). Остальные — здесь, в «☰ Ещё».</div><div class="row" style="margin-top:8px"><button id="nav-def" class="small">По умолчанию</button></div>' : '');
     var box = RC.modal('<div class="navsheet">' + h + '</div>');
+    var input = box.querySelector('#nav-filter');
+    var aliases = {errs:'авария ошибка код', sig:'плата датчик вход выход led', mach:'электрика симулятор двигатель', tg:'ремонт случай неисправность', base:'ремонт заметки решения', where:'компонент шкаф расположение', circ:'провод трассировка цепь', docs:'pdf документ схема', rec:'ocr камера распознавание', ph:'фотография оборудование'};
+    function applyFilter() {
+      var q = filter.toLowerCase().trim();
+      [].forEach.call(box.querySelectorAll('[data-nt]'), function (b) {
+        var text = (b.textContent + ' ' + (aliases[b.getAttribute('data-nt')] || '')).toLowerCase();
+        b.style.display = text.indexOf(q) >= 0 ? '' : 'none';
+      });
+    }
+    input.value = filter; applyFilter();
+    input.oninput = function () { filter = input.value; applyFilter(); };
     box.onclick = function (e) {
       var t = e.target.closest('[data-nt]'), id;
       if (e.target.closest('#nav-edit')) { edit = !edit; RC.closeModal(); render(); return; }

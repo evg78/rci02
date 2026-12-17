@@ -143,7 +143,7 @@
   function build() {
     if (IX) return IX;
     var D = DATA(); if (!D) return null;
-    var t0 = Date.now(), m = D.m, post = {}, len = [], tot = 0, sessOf = new Array(m.length), mach = new Array(m.length), solved = new Array(m.length), byId = {};
+    var t0 = Date.now(), m = D.m, post = Object.create(null), len = [], tot = 0, sessOf = new Array(m.length), mach = new Array(m.length), solved = new Array(m.length), byId = {};
     D.s.forEach(function (s, si) { for (var i = s[0]; i <= s[1]; i++) sessOf[i] = si; });
     for (var i = 0; i < m.length; i++) {
       byId[m[i][0]] = i;
