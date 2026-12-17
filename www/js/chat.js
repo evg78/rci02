@@ -901,21 +901,30 @@
     var seen = {}, pool = cands.filter(function (c) { if (seen[c.p]) return false; seen[c.p] = 1; return true; }).slice(0, 12);
     var key = pool.map(function (c) { return c.p + '|' + c.m; }).join(',');
     if (PROBE_CACHE.key === key && Date.now() - PROBE_CACHE.at < PROBE_TTL && PROBE_CACHE.list.length) return Promise.resolve({ list: PROBE_CACHE.list, bad: PROBE_CACHE.bad || [], cached: true });
+    // 1.69: вопрос уходит сразу первому ответившему на проверку (он и есть самый быстрый) — не ждём медленных (например, Ollama);
+    // остальные проверки досчитываются в фоне и пополняют очередь запасных в порядке скорости
     var done = 0, ok = [], bad = [];
-    return Promise.all(pool.map(function (c) {
-      var t0 = Date.now(), lim = probeLocal(c.p) ? 25000 : 12000, to;
-      var h = RC.AI.generate({ provider: c.p, model: c.m, key: RC.getKey(c.p) || '', system: 'Отвечай одним словом.', messages: [{ role: 'user', text: 'Проверка связи. Ответь: ОК' }] });
-      ctl.handles.push(h);
-      var t = new Promise(function (_, rej) { to = setTimeout(function () { try { h.cancel(); } catch (e) { } rej(Object.assign(new Error('нет ответа за ' + Math.round(lim / 1000) + ' с'), { kind: 'server' })); }, lim); });
-      return Promise.race([h.promise, t]).then(function (r) {
-        clearTimeout(to);
-        if (!r || !String(r.text || '').trim()) throw Object.assign(new Error('пустой ответ'), { kind: 'server' });
-        ok.push({ p: c.p, m: c.m, ms: Date.now() - t0 });
-      }, function (e) { clearTimeout(to); bad.push({ p: c.p, m: c.m, why: (e && e.message) || 'ошибка' }); }).then(function () { done++; onTick(done, pool.length, ok.length); });
-    })).then(function () {
-      ok.sort(function (a, b) { return a.ms - b.ms; });
-      if (ok.length) PROBE_CACHE = { at: Date.now(), key: key, list: ok, bad: bad };
-      return { list: ok, bad: bad, cached: false };
+    return new Promise(function (resolve) {
+      var sent = false;
+      function maybe(final) {
+        if (sent) return;
+        if (ok.length || final) { sent = true; resolve({ list: ok, bad: bad, cached: false, pending: pool.length - done }); }
+      }
+      pool.forEach(function (c) {
+        var t0 = Date.now(), lim = probeLocal(c.p) ? 25000 : 12000, to;
+        var h = RC.AI.generate({ provider: c.p, model: c.m, key: RC.getKey(c.p) || '', system: 'Отвечай одним словом.', messages: [{ role: 'user', text: 'Проверка связи. Ответь: ОК' }] });
+        ctl.handles.push(h);
+        var t = new Promise(function (_, rej) { to = setTimeout(function () { try { h.cancel(); } catch (e) { } rej(Object.assign(new Error('нет ответа за ' + Math.round(lim / 1000) + ' с'), { kind: 'server' })); }, lim); });
+        Promise.race([h.promise, t]).then(function (r) {
+          clearTimeout(to);
+          if (!r || !String(r.text || '').trim()) throw Object.assign(new Error('пустой ответ'), { kind: 'server' });
+          ok.push({ p: c.p, m: c.m, ms: Date.now() - t0 });
+        }, function (e) { clearTimeout(to); bad.push({ p: c.p, m: c.m, why: (e && e.message) || 'ошибка' }); }).then(function () {
+          done++; if (!sent) onTick(done, pool.length, ok.length);
+          if (done === pool.length && ok.length) PROBE_CACHE = { at: Date.now(), key: key, list: ok.slice(), bad: bad.slice() };
+          maybe(done === pool.length);
+        });
+      });
     });
   }
   function probeThenRun(sc, q, qual, cands) {
@@ -930,7 +939,7 @@
         RC.info('<h3 style="margin-top:0">🧪 Ни один ИИ не ответил на проверку</h3><div class="small">' + r.bad.map(function (b) { return '❌ ' + RC.esc(label(b.p, b.m)) + ' — ' + RC.esc(b.why); }).join('<br>') + '</div><div class="small muted" style="margin-top:8px">Проверьте интернет и ключи (⚙️ Настройки → «🩺 Проверить и починить все ИИ»).</div>');
         return;
       }
-      var first = r.list[0], note = '🧪 тест ИИ' + (r.cached ? ' (недавний)' : '') + ': ' + r.list.slice(0, 4).map(function (x) { return provName(x.p) + ' ' + (x.ms / 1000).toFixed(1) + ' с'; }).join(', ') + (r.bad.length ? '; не ответили: ' + r.bad.length : '') + ' → выбран «' + label(first.p, first.m) + '»';
+      var first = r.list[0], note = '🧪 тест ИИ' + (r.cached ? ' (недавний)' : '') + ': ' + r.list.slice(0, 4).map(function (x) { return provName(x.p) + ' ' + (x.ms / 1000).toFixed(1) + ' с'; }).join(', ') + (r.bad.length ? '; не ответили: ' + r.bad.length : '') + (r.pending ? '; ещё проверяются: ' + r.pending : '') + ' → выбран «' + label(first.p, first.m) + '»';
       var askNext = function (i) {
         if (i >= r.list.length) { restore(q); return; }
         var c = r.list[i];
