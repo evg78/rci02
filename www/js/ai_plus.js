@@ -120,8 +120,10 @@
   P.why = why;
   function ping(p, m) {
     var h = RC.AI.generate({ provider: p, model: m, key: RC.getKey(p) || '', system: 'Отвечай одним словом.', messages: [{ role: 'user', text: 'Проверка связи. Ответь: ОК' }] });
-    var to, t = new Promise(function (_, rej) { to = setTimeout(function () { try { h.cancel(); } catch (e) { } var e = new Error('нет ответа за 30 с'); e.kind = 'server'; rej(e); }, 30000); });
-    return Promise.race([h.promise, t]).then(function (r) { clearTimeout(to); return r; }, function (e) { clearTimeout(to); throw e; });
+    // 1.68.1: локальному ИИ (Ollama и т. п.) — до 2 мин: первая загрузка модели в память долгая; по таймауту — понятный текст вместо «cancelled»
+    var lim = RC.Usage && RC.Usage.isLocal && RC.Usage.isLocal(p) ? 120000 : 30000, late = false;
+    var to, t = new Promise(function (_, rej) { to = setTimeout(function () { late = true; var e = new Error('нет ответа за ' + lim / 1000 + ' с' + (lim > 30000 ? ' (модель, возможно, ещё загружается в память — повторите проверку через минуту)' : '')); e.kind = 'server'; rej(e); try { h.cancel(); } catch (x) { } }, lim); });
+    return Promise.race([h.promise, t]).then(function (r) { clearTimeout(to); return r; }, function (e) { clearTimeout(to); if (!late && e && e.message === 'cancelled') { e = new Error('соединение прервано до ответа'); e.kind = 'network'; } throw e; });
   }
   P.healthCheck = function () {
     var P0 = RC.AI.PROVIDERS, list = [], st = RC.S.settings;

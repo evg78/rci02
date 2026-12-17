@@ -319,6 +319,7 @@
   function hintParts(sc, pv) {
     var parts = [], rt = routeOf(sc.conv);
     if (rt === 'auto') parts.push('🔄 Авто: если выбранный ИИ не отвечает (лимит, баланс, сбой), приложение само перебирает другие ИИ и модели с ключами (сейчас ключей: ' + nKeys() + ').');
+    if (rt === 'probe') parts.push(nKeys() < 2 ? '⚠ «Тест» полезен при ключах минимум у двух ИИ (сейчас: ' + nKeys() + ').' : '🧪 Тест: перед ответом каждому ИИ с ключом уходит короткая проверка «ОК» (без документов), вопрос получает самый быстрый ответивший. Если он перестал отвечать или выдал ошибку — сразу следующий по скорости, и так пока не будет ответа.');
     if (rt === 'race') parts.push(nKeys() < 2 ? '⚠ «Гонка» полезна при ключах минимум у двух ИИ (сейчас: ' + nKeys() + ').' : '🏁 Гонка: вопрос уходит сразу 2–3 самым быстрым рабочим ИИ, берётся первый готовый ответ, остальные отменяются.');
     if (sc.conv && sc.conv.engineer) parts.push('🧑‍🔧 Инженер: ответ по схеме «суть → устройство → диагностика → причины → безопасность», всё со ссылками; затем перекрёстная проверка другим ИИ.');
     if (sc.mode === 'auto') parts.push('📚 Авто-подбор: документы под каждый вопрос выбираются поиском по всем обработанным документам.');
@@ -332,7 +333,7 @@
     var el = $('#c-modes'); if (!el) return; var c = curConv(); if (!c) return;
     var q = qualOf(c), r = routeOf(c);
     el.innerHTML = '<div class="seg" id="c-qual"><button data-q="auto" class="' + (q === 'auto' ? 'on' : '') + '" title="Приложение само выбирает: короткий вопрос про одну вещь — «Быстро», сложный (почему, как проверить, сравнение) — «Точно»">✨ Авто</button><button data-q="fast" class="' + (q === 'fast' ? 'on' : '') + '" title="Кратко и быстро: меньше страниц, короткий ответ">⚡ Быстро</button><button data-q="precise" class="' + (q === 'precise' ? 'on' : '') + '" title="Подробно и с проверкой: больше страниц, разделение фактов и предположений">🎯 Точно</button></div>' +
-      '<select id="c-route" title="Как выбирать ИИ"><option value="one"' + (r === 'one' ? ' selected' : '') + '>Один ИИ</option><option value="auto"' + (r === 'auto' ? ' selected' : '') + '>🔄 Авто: любой работающий</option><option value="race"' + (r === 'race' ? ' selected' : '') + '>🏁 Гонка: самый быстрый ответ</option><option value="multi"' + (r === 'multi' ? ' selected' : '') + '>👥 Совет: несколько → итог</option></select>' +
+      '<select id="c-route" title="Как выбирать ИИ"><option value="one"' + (r === 'one' ? ' selected' : '') + '>Один ИИ</option><option value="auto"' + (r === 'auto' ? ' selected' : '') + '>🔄 Авто: любой работающий</option><option value="race"' + (r === 'race' ? ' selected' : '') + '>🏁 Гонка: самый быстрый ответ</option><option value="probe"' + (r === 'probe' ? ' selected' : '') + '>🧪 Тест: самый быстрый рабочий ИИ</option><option value="multi"' + (r === 'multi' ? ' selected' : '') + '>👥 Совет: несколько → итог</option></select>' +
       '<button id="c-eng" class="' + (c.engineer ? 'pri' : '') + '" title="Режим «Инженер-разработчик»: структурный инженерный ответ (суть, устройство, диагностика по шагам, причины, безопасность), всё со ссылками на страницы; ответ автоматически перепроверяет другой ИИ">🧑‍🔧 Инженер' + (c.engineer ? ' ✓' : '') + '</button>';
     [].forEach.call(el.querySelectorAll('#c-qual button'), function (b) { b.onclick = function () { c.quality = b.getAttribute('data-q'); saveConv(c); renderModes(); renderBar(); }; });
     $('#c-route', el).onchange = function () { c.route = this.value; saveConv(c); renderBar(); };
@@ -890,7 +891,59 @@
     var hasImg = sc.docs.some(function (d) { return d.kind === 'image'; });
     return 'текст найденных страниц документов' + (hasImg ? ', выбранные изображения целиком (их содержимое и распознанный текст)' : (S.settings.useImages ? ' и изображения главных страниц' : '')) + ', ваш вопрос и предыдущие реплики диалога.';
   }
-  function newFb(extra) { return Object.assign({ tried: [], dead: {}, reuse: false, notes: [], multi: null, race: null, cap: null }, extra || {}); }
+  function newFb(extra) { return Object.assign({ tried: [], dead: {}, reuse: false, notes: [], multi: null, race: null, cap: null, probe: null }, extra || {}); }
+
+  /* 1.68.1: «🧪 Тест» — перед ответом проверить ИИ с ключами коротким «ОК», взять самый быстрый рабочий;
+     если он во время ответа выдал ошибку или завис (нет ответа дольше разумного) — сразу следующий по скорости, пока не будет ответа. */
+  var PROBE_CACHE = { at: 0, key: '', list: [] }, PROBE_TTL = 90000;
+  function probeLocal(p) { return RC.Usage && RC.Usage.isLocal ? RC.Usage.isLocal(p) : false; }
+  function probeAIs(cands, onTick, ctl) {
+    var seen = {}, pool = cands.filter(function (c) { if (seen[c.p]) return false; seen[c.p] = 1; return true; }).slice(0, 12);
+    var key = pool.map(function (c) { return c.p + '|' + c.m; }).join(',');
+    if (PROBE_CACHE.key === key && Date.now() - PROBE_CACHE.at < PROBE_TTL && PROBE_CACHE.list.length) return Promise.resolve({ list: PROBE_CACHE.list, bad: PROBE_CACHE.bad || [], cached: true });
+    var done = 0, ok = [], bad = [];
+    return Promise.all(pool.map(function (c) {
+      var t0 = Date.now(), lim = probeLocal(c.p) ? 25000 : 12000, to;
+      var h = RC.AI.generate({ provider: c.p, model: c.m, key: RC.getKey(c.p) || '', system: 'Отвечай одним словом.', messages: [{ role: 'user', text: 'Проверка связи. Ответь: ОК' }] });
+      ctl.handles.push(h);
+      var t = new Promise(function (_, rej) { to = setTimeout(function () { try { h.cancel(); } catch (e) { } rej(Object.assign(new Error('нет ответа за ' + Math.round(lim / 1000) + ' с'), { kind: 'server' })); }, lim); });
+      return Promise.race([h.promise, t]).then(function (r) {
+        clearTimeout(to);
+        if (!r || !String(r.text || '').trim()) throw Object.assign(new Error('пустой ответ'), { kind: 'server' });
+        ok.push({ p: c.p, m: c.m, ms: Date.now() - t0 });
+      }, function (e) { clearTimeout(to); bad.push({ p: c.p, m: c.m, why: (e && e.message) || 'ошибка' }); }).then(function () { done++; onTick(done, pool.length, ok.length); });
+    })).then(function () {
+      ok.sort(function (a, b) { return a.ms - b.ms; });
+      if (ok.length) PROBE_CACHE = { at: Date.now(), key: key, list: ok, bad: bad };
+      return { list: ok, bad: bad, cached: false };
+    });
+  }
+  function probeThenRun(sc, q, qual, cands) {
+    var ctl = { handles: [], stop: false };
+    busy = { cancelled: false, key: sc.key, handle: { cancel: function () { ctl.stop = true; ctl.handles.forEach(function (h) { try { h.cancel(); } catch (e) { } }); } } };
+    setBusyUi(true); setStatus('🧪 Проверяю ИИ: какой ответит быстрее…');
+    probeAIs(cands, function (d, n, k) { if (!ctl.stop) setStatus('🧪 Проверка ИИ: ' + d + ' из ' + n + ', отвечают: ' + k + '…'); }, ctl).then(function (r) {
+      var cancelled = busy && busy.cancelled; busy = null; setBusyUi(false); setStatus(null);
+      if (cancelled || ctl.stop) { restore(q); RC.toast('Запрос отменён'); return; }
+      if (!r.list.length) {
+        restore(q);
+        RC.info('<h3 style="margin-top:0">🧪 Ни один ИИ не ответил на проверку</h3><div class="small">' + r.bad.map(function (b) { return '❌ ' + RC.esc(label(b.p, b.m)) + ' — ' + RC.esc(b.why); }).join('<br>') + '</div><div class="small muted" style="margin-top:8px">Проверьте интернет и ключи (⚙️ Настройки → «🩺 Проверить и починить все ИИ»).</div>');
+        return;
+      }
+      var first = r.list[0], note = '🧪 тест ИИ' + (r.cached ? ' (недавний)' : '') + ': ' + r.list.slice(0, 4).map(function (x) { return provName(x.p) + ' ' + (x.ms / 1000).toFixed(1) + ' с'; }).join(', ') + (r.bad.length ? '; не ответили: ' + r.bad.length : '') + ' → выбран «' + label(first.p, first.m) + '»';
+      var askNext = function (i) {
+        if (i >= r.list.length) { restore(q); return; }
+        var c = r.list[i];
+        RC.ensureConsent(c.p, consentWhat(sc, c.p)).then(function (ok) {
+          if (!ok) { askNext(i + 1); return; }
+          run(sc, c.p, c.m, RC.getKey(c.p), q, newFb({ probe: { list: r.list, ms: c.ms }, notes: [note] }));
+        });
+      };
+      askNext(0);
+    });
+  }
+  // сколько ждать ответа выбранного ИИ, прежде чем считать, что он завис: от скорости на проверке, 60–180 с
+  function probeWait(fb, prov) { if (S.settings.probeWaitMs) return S.settings.probeWaitMs; var ms = (fb.probe && fb.probe.ms) || 3000; return Math.max(probeLocal(prov) ? 120000 : 60000, Math.min(180000, ms * 25)) * (S.settings.agent === true ? 2 : 1); }
 
   // перед отправкой: запрет «не в облако» и лимиты токенов
   function send(sc, q, opts) {
@@ -942,6 +995,7 @@
     if (route !== 'one' && !manual) {
       var cands = candidates(conv, qual);
       if (!cands.length) { RC.confirm('Нет ИИ с ключом', 'Для режимов «Авто» и «Совет» нужен ключ хотя бы одного ИИ. Открыть настройки (раздел бесплатных ИИ)?', 'Настройки').then(function (ok) { if (ok) RC.go('set'); }); restore(q); return; }
+      if (route === 'probe') { probeThenRun(sc, q, qual, cands); return; }
       if (route === 'race') {
         var rpool = cands.slice(0, 8), rn = Math.min(3, rpool.length);
         run(sc, rpool[0].p, rpool[0].m, RC.getKey(rpool[0].p), q, newFb({ race: { n: rn, cands: rpool }, cap: Math.min.apply(null, rpool.slice(0, rn).map(function (c) { return capChars(c.p); })) }));
@@ -1021,7 +1075,12 @@
     // работа в фоне: пока готовится ответ, служба переднего плана не даёт приложению уснуть (парные bgBegin/bgEnd)
     var bgOn = S.settings.bgWork !== false && RC.native.bgBegin('Готовлю ответ: ' + label(prov, model));
     RC.Usage.ctx = { docs: sc.docs.map(function (d) { return d && d.name; }), noCloud: sc.docs.some(function (d) { return d && d.noCloud; }) };
-    function finish() { if (bgOn) { bgOn = false; RC.native.bgEnd(); } RC.Usage.ctx = null; busy = null; setBusyUi(false); }
+    var wdT = null, wdI = null;
+    if (fb.probe) { // сторож: ИИ завис — отменяем его запрос и переходим к следующему
+      var wait = probeWait(fb, prov);
+      wdT = setTimeout(function () { fb.timedOut = Math.round(wait / 1000); var kill = function () { if (busy && !busy.cancelled && busy.handle) { try { busy.handle.cancel(); } catch (e) { } } }; kill(); wdI = setInterval(kill, 700); }, wait);
+    }
+    function finish() { if (wdT) clearTimeout(wdT); if (wdI) clearInterval(wdI); wdT = wdI = null; if (bgOn) { bgOn = false; RC.native.bgEnd(); } RC.Usage.ctx = null; busy = null; setBusyUi(false); }
     var curArr = null;
     function onRetry(n, t) { setStatus('Нет связи — повтор ' + n + ' из ' + t + '…'); var s0 = 'связь прерывалась — запрос повторён автоматически'; if (notes.indexOf(s0) < 0) notes.push(s0); }
     var msgs = S.msgs[sc.key] = S.msgs[sc.key] || [];
@@ -1076,6 +1135,23 @@
         if (sc.conv && sc.conv.engineer && S.settings.autoXcheck !== false && RC.AIPlus && (m.sent || m.sentBy)) { var ix = S.msgs[sc.key].indexOf(m); if (ix >= 0) setTimeout(function () { xcheck(sc, ix); }, 50); }
       });
     }).catch(function (e) {
+      if (fb.timedOut && !(busy && busy.cancelled)) { if (wdI) { clearInterval(wdI); wdI = null; } e = Object.assign(new Error('не ответил за ' + fb.timedOut + ' с (завис)'), { kind: 'server' }); }
+      if (fb.probe && !(busy && busy.cancelled) && e && e.message !== 'cancelled' && prov !== 'manual') { // 🧪 Тест: любой сбой → следующий по скорости
+        var whyP = e.kind === 'rate' ? 'лимит запросов' : e.kind === 'billing' ? 'нет средств/квота' : e.kind === 'auth' ? 'ключ не принят' : e.kind === 'network' ? 'нет связи' : String(e.message || 'ошибка').slice(0, 80);
+        var nextP = fb.probe.list.filter(function (x) { return fb.tried.indexOf(x.p + '|' + x.m) < 0 && !fb.dead[x.p]; })[0];
+        if (!nextP) nextP = candidates(sc.conv, qual, sc.docs.some(function (d) { return d && d.noCloud; })).filter(function (x) { return fb.tried.indexOf(x.p + '|' + x.m) < 0 && !fb.dead[x.p]; })[0];
+        if (nextP && fb.tried.length < 12) {
+          if (e.kind === 'billing' || e.kind === 'auth') fb.dead[prov] = 1;
+          PROBE_CACHE.at = 0; // в следующий раз — свежая проверка
+          return RC.ensureConsent(nextP.p, consentWhat(sc, nextP.p)).then(function (ok) {
+            if (!ok) { fb.tried.push(nextP.p + '|' + nextP.m); fb.dead[nextP.p] = 1; return pushMsgN(sc, false, { id: RC.uid(), role: 'assistant', error: true, kind: e.kind || 'bad', text: label(prov, model) + ': ' + whyP + '. Переход на «' + label(nextP.p, nextP.m) + '» отменён (нет согласия на передачу данных).', ts: Date.now() }); }
+            if (wdT) { clearTimeout(wdT); wdT = null; }
+            RC.toast('🧪 «' + label(prov, model) + '»: ' + whyP + ' — перехожу на «' + label(nextP.p, nextP.m) + '»', 3600);
+            finish();
+            return run(sc, nextP.p, nextP.m, RC.getKey(nextP.p), q, newFb({ upics: fb.upics, tried: fb.tried, dead: fb.dead, reuse: true, probe: { list: fb.probe.list, ms: nextP.ms }, notes: fb.notes.concat(['🧪 переключение: «' + label(prov, model) + '» (' + whyP + ') → «' + label(nextP.p, nextP.m) + '»']) }));
+          });
+        }
+      }
       if (busy && busy.cancelled || (e && e.message === 'cancelled')) { for (var ci = msgs.length - 1; ci >= 0; ci--) if (msgs[ci].role === 'user') { msgs[ci].cancelled = true; saveMsgs(sc.key); break; } RC.toast('Запрос отменён'); return; }
       // автопереключение на другой ИИ/модель (режим «Авто» или резервные ИИ из настроек)
       if (e && FB_KINDS.indexOf(e.kind) >= 0 && prov !== 'manual' && !fb.multi && !fb.race) {
