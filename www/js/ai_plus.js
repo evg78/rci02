@@ -253,4 +253,24 @@
       });
     };
   };
+
+  /* 1.70: способы выбора ИИ, доступные прямо в списках «Провайдер ИИ» (Настройки) и «ИИ» (шапка чата) */
+  P.ROUTES = [
+    { id: 'probe', n: '🧪 Самый быстрый рабочий ИИ (проверка перед ответом)', d: 'Перед каждым ответом всем подключённым ИИ уходит короткая проверка «ОК» (без документов и вопроса). Вопрос получает первый ответивший — самый быстрый. Если он во время ответа выдал ошибку или завис — сразу следующий по скорости, и так пока не будет ответа.' },
+    { id: 'auto', n: '🔄 Авто: любой работающий ИИ', d: 'Вопрос уходит основному ИИ; если он не отвечает (лимит, ошибка, нет связи) — автоматически следующему работающему.' },
+    { id: 'race', n: '🏁 Гонка: самый быстрый ответ', d: 'Вопрос сразу уходит нескольким ИИ одновременно, показывается первый полученный ответ.' },
+    { id: 'multi', n: '👥 Совет: несколько ИИ → итог', d: 'Вопрос получают несколько ИИ, их ответы сводятся в один итоговый.' }
+  ];
+  P.defRoute = function () { var st = RC.S.settings; return st.defRoute || (st.probeAll ? 'probe' : ''); };
+  P.routeName = function (id) { for (var i = 0; i < P.ROUTES.length; i++) if (P.ROUTES[i].id === id) return P.ROUTES[i].n; return ''; };
+  /* 1.70: карточка под «Провайдер ИИ», когда выбран «🧪 Самый быстрый рабочий ИИ» */
+  P.probeCard = function () {
+    var P0 = RC.AI.PROVIDERS, st = RC.S.settings, H = RC.AI.health ? RC.AI.health() : {}, prov = st.provider;
+    var list = (RC.AI.ORDER || []).filter(function (p) { var c = P0[p]; return c && c.kind !== 'manual' && RC.getKey(p) && st.model && st.model[p]; });
+    var rows = list.map(function (p) { var h = H[p] || {}; return '<div class="small">• ' + esc(pname(p)) + ' <span class="muted">· ' + esc(st.model[p]) + (h.ms ? ' · ~' + (h.ms / 1000).toFixed(1) + ' с' : '') + '</span></div>'; }).join('');
+    var rt = P.defRoute(), R = P.ROUTES.filter(function (x) { return x.id === rt; })[0] || P.ROUTES[0];
+    return '<div class="okbox" style="margin-top:8px"><b>' + esc(R.n) + '.</b> ' + esc(R.d) + ' Действует во всех беседах, где ИИ или способ его выбора не изменён вручную в шапке чата.' +
+      '<div style="margin-top:6px"><b>Участвуют (' + list.length + '):</b>' + (rows || '<div class="small">нет ИИ с ключом — добавьте ключ ниже или «🔎 Найти и добавить ИИ»</div>') + (list.length === 1 ? '<div class="small">⚠ Нужно минимум два ИИ, чтобы было из чего выбирать.</div>' : '') + '</div></div>' +
+      '<label class="f">Настроить ключ и модель ИИ</label><select id="p-sel2">' + (RC.AI.ORDER || []).map(function (k) { var pv = P0[k]; return '<option value="' + k + '"' + (k === prov ? ' selected' : '') + '>' + esc(pv.name) + (pv.kind !== 'manual' && RC.getKey(k) ? ' ✓' : '') + '</option>'; }).join('') + '</select>';
+  };
 })(window);

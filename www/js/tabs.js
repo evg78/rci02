@@ -408,7 +408,7 @@
         '<div class="small muted" style="margin-top:8px">Вход выполняется в самом приложении ИИ — логин и пароль этому приложению не передаются и не запрашиваются. Ответ автоматически не читается: его нужно скопировать и вставить. Страницы можно приложить картинками (первые 2 страницы): в окне запроса отметьте «Приложить страницы картинками» — приложение попытается передать их в приложение ИИ вместе с текстом; принимает ли приложение вложения, зависит от него. Если приложение не найдено, откроется системное окно «Отправить». У подписки есть свои лимиты сообщений и длины.</div>';
     }
     var h = '<div class="card"><h3 style="margin-top:0">Искусственный интеллект</h3>' +
-      '<label class="f">Провайдер ИИ</label><select id="p-sel">' + RC.AI.ORDER.map(function (k) { var pv = RC.AI.PROVIDERS[k]; return '<option value="' + k + '"' + (k === prov ? ' selected' : '') + '>' + esc(pv.name) + (pv.exp ? ' (экспериментально)' : '') + (pv.kind !== 'manual' && RC.getKey(k) ? ' ✓' : '') + '</option>'; }).join('') + '</select>' +
+      '<label class="f">Провайдер ИИ</label><select id="p-sel">' + RC.AIPlus.ROUTES.map(function (x) { return '<option value="__' + x.id + '"' + (RC.AIPlus.defRoute() === x.id ? ' selected' : '') + '>' + esc(x.n) + '</option>'; }).join('') + RC.AI.ORDER.map(function (k) { var pv = RC.AI.PROVIDERS[k]; return '<option value="' + k + '"' + (k === prov && !RC.AIPlus.defRoute() ? ' selected' : '') + '>' + esc(pv.name) + (pv.exp ? ' (экспериментально)' : '') + (pv.kind !== 'manual' && RC.getKey(k) ? ' ✓' : '') + '</option>'; }).join('') + '</select>' + (RC.AIPlus.defRoute() ? RC.AIPlus.probeCard() : '') + '' +
       '<div class="row wrap" style="margin-top:8px"><button id="p-hc">🩺 Проверить и починить все ИИ</button><button id="p-disc">🔎 Найти и добавить ИИ</button></div>' +
       (RC.AI.PROVIDERS[prov].note ? '<div class="' + (RC.AI.PROVIDERS[prov].exp ? 'warnbox' : 'small muted') + '" style="margin-top:8px">' + esc(RC.AI.PROVIDERS[prov].note) + '</div>' : '') +
       (prov === 'claude' ? claudeCard() : '') + agentCard() + (isManual ? manualCard() : '') + (isCustom ? customCard() : '') + '<div' + (isManual ? ' hidden' : '') + '>' +
@@ -525,7 +525,8 @@
     }
     var phc = $('#p-hc', view); if (phc) phc.onclick = function () { RC.AIPlus.healthCheck(); };
     var pds = $('#p-disc', view); if (pds) pds.onclick = function () { RC.AIPlus.discover(); };
-      $('#p-sel', view).onchange = function () { st.provider = this.value; RC.saveSettings(); (S.tab === 'set' && RC.go('set', true)); };
+      $('#p-sel', view).onchange = function () { var v = this.value; if (v.indexOf('__') === 0) { st.defRoute = v.slice(2); st.probeAll = st.defRoute === 'probe'; } else { st.defRoute = ''; st.probeAll = false; st.provider = v; } RC.saveSettings(); (S.tab === 'set' && RC.go('set', true)); };
+      if ($('#p-sel2', view)) $('#p-sel2', view).onchange = function () { st.provider = this.value; RC.saveSettings(); (S.tab === 'set' && RC.go('set', true)); };
     if (isManual) {
       $('#w-site', view).onchange = function () { st.model.manual = this.value; RC.saveSettings(); };
       $('#w-auto', view).onchange = function () { st.manualAutoSend = this.checked; RC.saveSettings(); };

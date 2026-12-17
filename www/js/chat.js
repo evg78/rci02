@@ -113,8 +113,9 @@
     if (!html) html = '<option value="">— модель не выбрана (Настройки) —</option>';
     return html;
   }
-  function provOptions(cur) {
-    return RC.AI.ORDER.map(function (k) { var pv = RC.AI.PROVIDERS[k]; return '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + RC.esc(pv.name) + (k === 'manual' || RC.getKey(k) ? '' : ' ⚠ нет ключа') + '</option>'; }).join('');
+  function provOptions(cur, rt) {
+    var grp = rt && rt !== 'one';
+    return RC.AIPlus.ROUTES.map(function (x) { return '<option value="__' + x.id + '"' + (rt === x.id ? ' selected' : '') + '>' + RC.esc(x.n) + '</option>'; }).join('') + RC.AI.ORDER.map(function (k) { var pv = RC.AI.PROVIDERS[k]; return '<option value="' + k + '"' + (k === cur && !grp ? ' selected' : '') + '>' + RC.esc(pv.name) + (k === 'manual' || RC.getKey(k) ? '' : ' ⚠ нет ключа') + '</option>'; }).join('');
   }
 
   function autosize(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(130, ta.scrollHeight) + 'px'; }
@@ -282,7 +283,7 @@
       '<button id="c-conv" title="Список бесед">💬 ' + RC.esc(convTitle(c)) + ' ▾</button><button id="c-new" title="Новая беседа" aria-label="Новая беседа">＋</button><button id="c-more" title="Действия с беседой" aria-label="Действия с беседой">⋯</button>' +
       '<div class="seg" id="c-mode"><button data-m="current" class="' + (sc.mode === 'current' ? 'on' : '') + '">📄 Текущий</button><button data-m="selected" class="' + (sc.mode === 'selected' ? 'on' : '') + '">☑ Выбранные</button></div>' +
       '<button id="c-scope" title="Документы беседы">' + RC.esc(scopeTitle(sc)) + ' ▾</button>' +
-      '<select id="c-prov" title="ИИ">' + provOptions(ai.prov) + '</select><select id="c-model" title="Модель">' + modelOptions(ai.prov, ai.model) + '</select>' +
+      '<select id="c-prov" title="ИИ">' + provOptions(ai.prov, routeOf(c)) + '</select>' + (routeOf(c) !== 'one' ? '' : '<select id="c-model" title="Модель">' + modelOptions(ai.prov, ai.model) + '</select>') +
       (hp.length ? '<button id="c-hint" title="Подсказки" class="' + (hp.some(function (x) { return x.indexOf('⚠') >= 0 || x.indexOf('⏳') >= 0; }) ? 'warnb' : '') + '">' + (hp.some(function (x) { return x.indexOf('⚠') >= 0; }) ? '⚠' : 'ℹ') + '</button>' : '') + '</div>';
     var st = bar.querySelector('.strip'); st.scrollLeft = sl;
     var hb = $('#c-hint', bar);
@@ -301,11 +302,14 @@
     });
     $('#c-scope', bar).onclick = function () { var cc = getScope(); if (cc.mode === 'selected') pickScope(cc); else pickCurrent(cc); };
     $('#c-prov', bar).onchange = function () {
-      var cc = curConv(), v = this.value; cc.provider = v; cc.model = S.settings.model[v] || ''; saveConv(cc);
+      var cc = curConv(), v = this.value;
+      if (v.indexOf('__') === 0) { cc.route = v.slice(2); cc.routeSet = true; saveConv(cc); RC.toast(RC.AIPlus.routeName(cc.route), 2600); renderBar(); return; }
+      if (routeOf(cc) !== 'one') { cc.route = 'one'; cc.routeSet = true; }
+      cc.provider = v; cc.model = S.settings.model[v] || ''; saveConv(cc);
       if (v !== 'manual' && !RC.getKey(v)) RC.toast('Для «' + provName(v) + '» ключ не задан — добавьте его в Настройках', 3600);
       renderBar();
     };
-    $('#c-model', bar).onchange = function () { var cc = curConv(), a = convAI(cc); cc.provider = a.prov; cc.model = this.value; saveConv(cc); };
+    if ($('#c-model', bar)) $('#c-model', bar).onchange = function () { var cc = curConv(), a = convAI(cc); cc.provider = a.prov; cc.model = this.value; saveConv(cc); };
     renderModes();
   }
   // документ удалён: он убирается из наборов бесед, сами беседы и их история остаются
@@ -336,10 +340,11 @@
       '<select id="c-route" title="Как выбирать ИИ"><option value="one"' + (r === 'one' ? ' selected' : '') + '>Один ИИ</option><option value="auto"' + (r === 'auto' ? ' selected' : '') + '>🔄 Авто: любой работающий</option><option value="race"' + (r === 'race' ? ' selected' : '') + '>🏁 Гонка: самый быстрый ответ</option><option value="probe"' + (r === 'probe' ? ' selected' : '') + '>🧪 Тест: самый быстрый рабочий ИИ</option><option value="multi"' + (r === 'multi' ? ' selected' : '') + '>👥 Совет: несколько → итог</option></select>' +
       '<button id="c-eng" class="' + (c.engineer ? 'pri' : '') + '" title="Режим «Инженер-разработчик»: структурный инженерный ответ (суть, устройство, диагностика по шагам, причины, безопасность), всё со ссылками на страницы; ответ автоматически перепроверяет другой ИИ">🧑‍🔧 Инженер' + (c.engineer ? ' ✓' : '') + '</button>';
     [].forEach.call(el.querySelectorAll('#c-qual button'), function (b) { b.onclick = function () { c.quality = b.getAttribute('data-q'); saveConv(c); renderModes(); renderBar(); }; });
-    $('#c-route', el).onchange = function () { c.route = this.value; saveConv(c); renderBar(); };
+    $('#c-route', el).onchange = function () { c.route = this.value; c.routeSet = true; saveConv(c); renderBar(); };
     $('#c-eng', el).onclick = function () { c.engineer = !c.engineer; saveConv(c); renderModes(); renderBar(); RC.toast(c.engineer ? '🧑‍🔧 Режим «Инженер-разработчик» включён: подробные проверяемые ответы + перекрёстная проверка другим ИИ' : 'Режим «Инженер» выключен', 3200); };
   }
-  function routeOf(c) { return (c && c.route) || 'one'; }
+  // 1.70: Настройки → Провайдер ИИ → «🧪 Самый быстрый рабочий ИИ» — режим «Тест» во всех беседах, где способ не выбран вручную
+  function routeOf(c) { if (c && c.routeSet) return c.route || 'one'; return (RC.AIPlus && RC.AIPlus.defRoute()) || (c && c.route) || 'one'; }
   function qualOf(c) { return (c && c.quality) || 'precise'; }
   // фактический режим для конкретного вопроса: «Авто» → Быстро/Точно по сложности вопроса
   function effQual(c, q) { var x = qualOf(c); if (c && c.engineer && x === 'auto') return 'precise'; return x === 'auto' ? (RC.Quick ? RC.Quick.autoQuality(q || '') : 'precise') : x; }
@@ -348,7 +353,7 @@
   function startConv(extra) {
     return loadConvs().then(function () {
       var cur = curConv(), a = RC.activeDoc();
-      var c = newConvRecord(Object.assign({ mode: 'current', provider: cur ? cur.provider : '', model: cur ? cur.model : '', route: cur ? routeOf(cur) : 'one', quality: cur ? qualOf(cur) : 'auto' }, RC.Machines ? RC.Machines.newConv(MAXDOCS) : {}, extra || {}));
+      var c = newConvRecord(Object.assign({ mode: 'current', provider: cur ? cur.provider : '', model: cur ? cur.model : '', route: cur ? (cur.route || 'one') : 'one', routeSet: !!(cur && cur.routeSet), quality: cur ? qualOf(cur) : 'auto' }, RC.Machines ? RC.Machines.newConv(MAXDOCS) : {}, extra || {}));
       setConv(c.id); return saveConv(c).then(function () { RC.go('chat'); });
     });
   }
@@ -490,7 +495,7 @@
     return loadConvs().then(function () {
       var cur = curConv(), c = cur && cur.weaver ? cur : null;
       if (!c) {
-        c = newConvRecord({ weaver: true, mode: 'selected', docIds: ids, provider: cur ? cur.provider : '', model: cur ? cur.model : '', route: cur ? routeOf(cur) : 'one', quality: cur ? qualOf(cur) : 'precise' });
+        c = newConvRecord({ weaver: true, mode: 'selected', docIds: ids, provider: cur ? cur.provider : '', model: cur ? cur.model : '', route: cur ? (cur.route || 'one') : 'one', routeSet: !!(cur && cur.routeSet), quality: cur ? qualOf(cur) : 'precise' });
         if (RC.Machines && RC.Machines.active && RC.Machines.active()) c.machineId = RC.Machines.active().id;
       } else { c.mode = 'selected'; c.docIds = ids; }
       setConv(c.id);
