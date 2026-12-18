@@ -143,6 +143,7 @@
       });
       h += '</div>';
     }
+    if (RC.Atlas && SS.q) h += RC.Atlas.blockHtml(SS.q);
     if (RC.MapTab && SS.q) h += RC.MapTab.blockHtml(SS.q);
     if (RC.Base && SS.q) h += RC.Base.blockHtml(SS.q, { title: 'В вашей базе' });
     if (RC.TG && RC.TG.blockHtml && SS.q) h += RC.TG.blockHtml(SS.q, { title: 'Похожее было в канале' });

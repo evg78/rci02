@@ -96,6 +96,7 @@
       (RC.Share && res.length ? RC.Share.btn(function () { return errDoc(shown.map(function (x) { return x.e; }), ST.q ? 'Сообщения по запросу «' + ST.q + '»' : 'Справочник сообщений'); }) : '') + '</div>';
     if (ex) h += RC.Exact.note(ST.q);
     if (ST.q && RC.Base) h += RC.Base.blockHtml(ST.q, { title: 'В вашей базе', exact: ex });
+    if (ST.q && RC.Atlas && !/^\d+$/.test(ST.q.trim())) h += RC.Atlas.blockHtml(ST.q);
     // для номера — только разговоры, где этот номер действительно упоминается
     // 1.55.0: коды приводов и модулей (Vacon F14, Lenze OC1, светодиоды…) — из раздела «В сети»
     if (ST.q && RC.Net && RC.Net.hitsHtml) h += RC.Net.hitsHtml(ST.q.trim());

@@ -189,6 +189,8 @@
     b.querySelector('#wd-rst').onclick = function () { S.settings.schemMap = {}; RC.saveSettings(); RC.toast('Схемы выбираются автоматически', 2000); docsDialog(view); };
     b.querySelector('#wd-ok').onclick = function () { RC.closeModal(); if (view && S.tab === 'where') RC.tabs.where(view); };
   }
+  W.openPdf = function (page, ref, src, hl, lang) { openPdf(page, ref, src, hl, lang); }; // 1.71.0: для «Атласа»
+  W.schemDoc = function (src, lang) { return schemDoc(src, lang); };
   W.docsDialog = function () { docsDialog(document.getElementById('view')); };
   function viewOf(id) { id = String(id); for (var i = 0; i < D.views.length; i++) if (String(D.views[i].id) === id) return D.views[i]; return null; }
   function viewsOfItem(it) { var s = {}, o = []; (it.mk || []).forEach(function (m) { if (!s[m.v]) { s[m.v] = 1; o.push(m.v); } }); return o; }
@@ -211,6 +213,7 @@
       h += note();
     } else {
       h += '<div class="small muted" style="margin:4px 2px">Найдено: <b>' + res.length + '</b>' + (EXQ ? ' · 🎯 точное совпадение «' + esc(EXQ) + '»' : '') + (res.length ? '' : ' — попробуйте другое слово (по-русски или обозначение вроде S254, Y4, M1)' + (srcAll() ? '.' : ' или включите больше источников в «Где искать».')) + '</div>';
+      if (RC.Atlas && ST.q) h += RC.Atlas.blockHtml(ST.q);
       res.slice(0, ST.more).forEach(function (r) { h += card(r); });
       if (res.length > ST.more) h += '<div class="row" style="margin:8px 0"><button id="w-more" style="flex:1">Показать ещё (' + (res.length - ST.more) + ')</button></div>';
       h += note();
@@ -350,6 +353,7 @@
     }, '📤 Экспорт', '') : '') + '</div></div>';
     if (RC.Net && RC.Net.devHtml) h += RC.Net.devHtml(it);
     if (RC.Photos) h += RC.Photos.itemHtml(it);
+    if (RC.Atlas && it.s === 'rci02') h += RC.Atlas.blockHtml(it.i, { title: 'Узел в 3D-атласе' });
     if (RC.Base) h += RC.Base.blockHtml(it.i, { title: 'В базе про ' + it.i, min: 0.6 });
     if (RC.TG && RC.TG.blockHtml) h += RC.TG.blockHtml(it.i, { title: 'В канале про ' + it.i, min: 3 });
     return h;

@@ -1091,3 +1091,25 @@ mark.qhit{background:#ffea00;color:#000;outline:2px solid #ff1744;border-radius:
 label.exq{display:inline-flex;align-items:center;gap:5px;margin:5px 2px 0;cursor:pointer;user-select:none;opacity:.9}
 label.exq input{margin:0;width:auto}
 label.exq:has(input:checked){font-weight:600;opacity:1}
+/* 1.71.0: Атлас 3D */
+.at-stage{position:relative;height:min(62vh,560px);min-height:340px;background:linear-gradient(#edf4fb,#f9fbff 64%,#e7edf3);touch-action:none;overflow:hidden}
+#at-cv{display:block;width:100%;height:100%;touch-action:none}
+#at-marks{position:absolute;inset:0;pointer-events:none}
+.at-mark{position:absolute;transform:translate(-50%,-50%);min-width:24px;height:24px;border-radius:12px;border:2px solid #fff;color:#fff;font:700 11px system-ui;padding:0 4px;pointer-events:auto;box-shadow:0 2px 5px #0005}
+.at-mark.sel{outline:3px solid #f3ac28;outline-offset:1px}
+.at-hud{position:absolute;left:8px;bottom:8px;font-size:11px;background:#fffd;border-radius:5px;padding:3px 7px;color:#365876;pointer-events:none}
+.at-zoom{position:absolute;right:8px;bottom:8px;display:flex;flex-direction:column;gap:6px}
+.at-zoom button{width:38px;height:38px;font-size:20px;padding:0;border-radius:8px;background:#fff;color:#26476a;border:1px solid #c7d6e2}
+.at-bar button.on{background:#155ba8;color:#fff}
+.at-legend{display:flex;flex-wrap:wrap;gap:6px 12px;padding:6px 8px 8px;border-top:1px solid var(--line,#dde4ea)}
+.at-legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 4px 0 2px;vertical-align:middle}
+.at-num{display:inline-flex;justify-content:center;align-items:center;min-width:26px;height:26px;border-radius:13px;color:#fff;font-weight:700;font-size:12px;flex:0 0 auto;padding:0 4px}
+.at-desc{margin-top:8px;line-height:1.45}
+.at-refs{display:flex;flex-direction:column;gap:5px;margin-top:4px}
+.at-refs button{text-align:left;font-size:13px;white-space:normal}
+.at-thumb{width:96px;height:58px;object-fit:cover;border-radius:6px;border:1px solid var(--line,#dde4ea);cursor:pointer}
+.at-list{max-height:420px;overflow:auto;margin-top:6px}
+.at-item{display:flex;gap:9px;align-items:center;width:100%;text-align:left;padding:7px;border-radius:7px;background:transparent;border:0;color:inherit}
+.at-item small{display:block;font-size:11px;opacity:.7;margin-top:2px}
+.at-item.sel{background:rgba(21,91,168,.12);outline:1px solid #a6c9ef}
+.at-tip{position:absolute;left:8px;right:56px;top:8px;background:#fffffff0;border:1px solid #c6dbee;border-radius:8px;padding:6px 8px;font-size:13px;display:flex;gap:8px;align-items:center;justify-content:space-between;box-shadow:0 2px 8px #0002;color:#142538}

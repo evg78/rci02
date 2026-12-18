@@ -118,6 +118,8 @@ Java + нативный WebView + веб-интерфейс (HTML/JS, pdf.js, In
 
 * **1.70.1 (код 101):** `chat.js` `send0`: при способе ≠ «Один ИИ» провайдер `manual` беседы игнорируется (если есть ключи) — вопрос не уходит в приложение Claude. Тест: `tests/t89.js` (п. 12).
 
+* **1.71.0 (код 102):** раздел «Атлас» — `js/atlas.js` (3D на WebGL с выбором узла по цвету-идентификатору, без WebGL — canvas 2D; жесты; карточки; `RC.Atlas.find/blockHtml/open/openRef`), данные `js/data/atlas_rci02.js` (узлы с источниками: `m` — руководство RCi, печатная стр. → PDF +7; `s` — лист схемы RCi02 → стр. PDF; `j` — схема MJC), фото `img/atlas/*.jpg`. `where.js`: `W.openPdf`, `W.schemDoc`. Блок атласа в поисках: tabs, home, base, tg, errors_builtin, where, map, machine. Тест: `tests/t90.js`.
+
 ## 7. Что НЕ реализовано / ограничения
 * Ошибка «credit balance is too low» (Anthropic) / `insufficient_quota` (OpenAI) означает, что на счёте API нет средств: ключ при этом принимается, а проверка ключа в Настройках баланс не проверяет. Подписки Claude Pro/Max, ChatGPT Plus и Gemini Advanced оплату API не включают — баланс пополняется отдельно в консоли сервиса (в чате есть кнопка «Открыть биллинг»).
 * Grok и Perplexity — экспериментальные подключения (не проверялись с реальными ключами; у xAI Chat Completions числится «устаревшим» API, Perplexity Agent API — формат сверён по документации). Остальные провайдеры также проверены только на эмуляции сервера.

@@ -555,6 +555,7 @@
         if (ST.ai) h += '<div class="card tg-ai">' + (ST.ai.err ? '<div class="warnbox">ИИ не ответил: ' + esc(ST.ai.err) + '</div>' : RC.md(ST.ai.text).replace(/\[(\d{2,6})\]/g, function (m0, id) { return IX.byId[id] != null ? '<a class="tgref" data-id="' + id + '">[' + id + ']</a>' : m0; })) +
           '<div class="meta">' + esc(ST.ai.p + ' · ' + ST.ai.m) + ' · по ' + Math.min(8, r.cases.length) + ' найденным случаям. Проверяйте по переписке.</div></div>';
         if (RC.Base) h += RC.Base.blockHtml(ST.q, { title: 'В вашей базе', exact: r.exact });
+        if (RC.Atlas) h += RC.Atlas.blockHtml(ST.q);
         h += r.cases.slice(0, ST.shown).map(function (c, k) { return caseCard(c, r.qtok, k); }).join('');
         if (r.cases.length > ST.shown) h += '<div class="center"><button id="tg-more">Показать ещё (' + (r.cases.length - ST.shown) + ')</button></div>';
       }

@@ -41,6 +41,7 @@
       return '<div class="item tap" data-hm="code" data-c="' + esc(e.code) + '"><div style="flex:1;min-width:0"><b>' + esc(e.code) + '</b> · ' + esc(e.ru || e.en) + '<div class="small muted">' + esc(e.k + (e.page ? ' · печатная стр. ' + e.page : '') + (e.tr ? ' · перевод' : '')) + '</div></div></div>';
     }).join('') + (hits.length > 6 ? '<div class="small muted">и ещё ' + (hits.length - 6) + ' — в «Кодах ошибок»</div>' : '') : '<div class="small muted">Нет в каталоге кодов.</div>') + '<div class="small muted" style="margin-top:4px">Совпадение кода в каталоге другой модели — подсказка, не подтверждение причины.</div></div>';
     h += '<div class="card" id="hm-docs"><b>📄 Документы' + ((RC.Machines && RC.Machines.active()) ? ' станка «' + esc(RC.Machines.active().name) + '»' : '') + '</b><div class="small muted">Ищу…</div></div>';
+    h += RC.Atlas ? RC.Atlas.blockHtml(q) : '';
     h += (RC.TG && RC.TG.blockHtml ? RC.TG.blockHtml(q, { title: 'Было в канале', n: 3, exact: RC.Exact.on(), must: RC.Exact.on() ? null : /^\d{3,}$/.test(q) ? new RegExp('(^|\\D)' + q + '(\\D|$)') : null }) : '');
     h += '<div class="row wrap" style="gap:6px;margin:6px 0"><button data-hm="where">📍 Где что</button><button data-hm="base">🗄 База</button><button data-hm="chat">💬 Спросить ИИ</button><button class="pri" data-hm="diag">🩺 Создать журнал проверки</button></div>';
     out.innerHTML = h;

@@ -151,7 +151,8 @@
       n++;
       h += '<div class="mach-li' + (ST.sel === id ? ' on' : '') + '" data-m="sel" data-id="' + id + '"><b>' + esc(p.n) + '</b><div class="small muted">' + esc(grpName(p.g)) + ' · ' + (p.v.length ? p.v.map(viewName).join(', ') : 'нет на схемах') + '</div></div>';
     });
-    return n ? h : '<div class="card small muted">Ничего не найдено.</div>';
+    var at = q && RC.Atlas ? RC.Atlas.blockHtml(ST.q) : '';
+    return (n ? h : '<div class="card small muted">Ничего не найдено.</div>') + at;
   }
 
   /* ---------- вкладка ---------- */

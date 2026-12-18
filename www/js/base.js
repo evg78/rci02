@@ -326,6 +326,7 @@
     else h += list.slice(0, 200).map(function (r) { return recHtml(r, ST.q, true); }).join('');
     ST.shown = list;
     if (ST.q.trim() && RC.TG && RC.TG.blockHtml) h += RC.TG.blockHtml(ST.q, { title: 'Похожее в канале', exact: ex });
+    if (ST.q.trim() && RC.Atlas) h += RC.Atlas.blockHtml(ST.q);
     view.innerHTML = h; wire(view); fillThumbs(view);
     if (ST.focus) { var f = document.getElementById('brec-' + ST.focus); if (f) f.scrollIntoView({ block: 'center' }); setTimeout(function () { ST.focus = null; }, 1500); }
   };
