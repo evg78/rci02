@@ -85,6 +85,7 @@
 
   B.exportFlow = function () {
     if (!N.bk.ok()) { RC.toast('Резервная копия доступна только в приложении на телефоне', 3600); return; }
+    if (autoBusy) { RC.toast('Сейчас сохраняется автоматическая копия — попробуйте через несколько секунд', 3000); return; }
     var docs = S.docs.slice(), total = docs.reduce(function (a, d) { return a + (d.size || 0); }, 0);
     var keysHave = RC.AI.ORDER.filter(function (p) { return p !== 'manual' && RC.getKey(p); });
     var cOk = cryptoOk();
@@ -106,13 +107,14 @@
     };
   };
 
-  function run(withDocs, pw) {
-    progressModal('Создание копии…');
-    var begin = N.bk.begin(); if (begin) return showError('Не удалось начать копию', new Error(begin));
+  // quiet (1.72.0): автоматическая копия — без окон, сразу в «Документы/RCi02»; возвращает Promise
+  function run(withDocs, pw, quiet) {
+    if (!quiet) progressModal('Создание копии…');
+    var begin = N.bk.begin(); if (begin) { if (quiet) return Promise.reject(new Error(begin)); return showError('Не удалось начать копию', new Error(begin)); }
     var data = {}, stores = withDocs ? DB_STORES : ['chats', 'fav', 'cats', 'ubm', 'kv', 'diag', 'ann'], man;
     progress('Чтение данных…');
     var chain = stores.reduce(function (p, s) { return p.then(function () { return RC.DB.all(s).then(function (a) { data[s] = a; }); }); }, Promise.resolve());
-    chain.then(function () {
+    var all = chain.then(function () {
       if (data.kv) data.kv = data.kv.filter(function (r) { return !/^idxpart:/.test(r.k); }); // временные контрольные точки индексации в копию не входят
       var kvSettings = (data.kv || []).filter(function (r) { return r.k === 'settings'; });
       var docsList = withDocs ? data.docs : [];
@@ -135,9 +137,45 @@
     }).then(function () {
       progress(withDocs ? 'Файлы документов…' : 'Завершение…');
       return N.bk.finish(JSON.stringify(withDocs ? data.docs.map(function (d) { return d.id; }) : []), progress);
-    }).then(function (r) { offerSave(r, man); })
+    });
+    if (quiet) return all.then(function () { return N.bk.saveDocuments(fileName().replace('backup-', 'backup-auto-')); }).then(function (r) { if (r && r.cancel) throw new Error('отменено'); saved(); return r; }, function (e) { N.bk.discard(); throw e; });
+    all.then(function (r) { offerSave(r, man); })
       .catch(function (e) { N.bk.discard(); showError('Не удалось создать копию', e); });
   }
+
+  /* ---------- 1.72.0: напоминание и автоматическая копия раз в неделю ---------- */
+  var DAY = 86400000, autoBusy = false;
+  function saved() { S.settings.bkLast = Date.now(); S.settings.bkSnooze = 0; RC.saveSettings(); }
+  B.lastText = function () { var t = S.settings.bkLast; if (!t) return 'ещё не создавалась'; var d = Math.floor((Date.now() - t) / DAY); return fmtDate(t) + (d < 1 ? ' (сегодня)' : ' (' + d + ' дн. назад)'); };
+  B.due = function () {
+    if (!N.bk.ok() || S.settings.bkAuto) return false;
+    if (S.settings.bkSnooze && Date.now() < S.settings.bkSnooze) return false;
+    return !S.settings.bkLast || Date.now() - S.settings.bkLast > 14 * DAY;
+  };
+  B.card = function () {
+    if (!B.due()) return '';
+    return '<div class="card bk-card"><b>💾 Резервная копия: ' + esc(S.settings.bkLast ? 'последняя — ' + B.lastText() : 'ещё не создавалась') + '</b><div class="small muted" style="margin:4px 0 8px">Без копии при поломке телефона или удалении программы пропадут беседы, база решений, журналы, заметки и закладки.</div>' +
+      '<div class="row wrap" style="gap:6px"><button class="pri small" data-bkc="now">Создать сейчас</button><button class="small" data-bkc="auto">Делать самой раз в неделю</button><button class="small" data-bkc="later">Напомнить через неделю</button></div></div>';
+  };
+  B.setAuto = function (on) { S.settings.bkAuto = !!on; RC.saveSettings(); if (on) return B.auto(true); };
+  B.auto = function (force) {
+    if (!S.settings.bkAuto || autoBusy || !N.bk.ok()) return Promise.resolve(false);
+    if (!force && S.settings.bkLast && Date.now() - S.settings.bkLast < 7 * DAY) return Promise.resolve(false);
+    var m = document.getElementById('modal'); if (m && !m.hidden) return Promise.resolve(false); // открыто окно — возможно, идёт ручная копия
+    autoBusy = true;
+    return run(false, null, true).then(function () { autoBusy = false; RC.toast('💾 Резервная копия сохранена в «Документы/RCi02»', 3500); return true; }, function (e) {
+      autoBusy = false; S.settings.bkAuto = false; S.settings.bkSnooze = 0; RC.saveSettings();
+      RC.toast(e && e.message === 'legacy' ? 'На этой версии Android копию можно сохранить только вручную: Настройки → «Резервная копия»' : 'Автокопия не удалась: ' + (e && e.message || e) + '. Создайте копию вручную в Настройках', 6000); return false;
+    });
+  };
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('[data-bkc]'); if (!t) return;
+    e.stopPropagation(); var a = t.getAttribute('data-bkc'), c = t.closest('.bk-card');
+    if (a === 'now') { B.exportFlow(); return; }
+    if (a === 'later') { S.settings.bkSnooze = Date.now() + 7 * DAY; RC.saveSettings(); }
+    if (a === 'auto') B.setAuto(true);
+    if (c) c.remove();
+  }, true);
 
   function offerSave(r, man) {
     var name = fileName();
@@ -149,6 +187,7 @@
     document.getElementById('modal').setAttribute('data-sticky', '1');
     function done(res, viaAs) {
       if (res && res.cancel) { offerSave(r, man); return; }
+      saved();
       RC.closeModal();
       RC.info('<h3 style="margin:0 0 8px">Копия сохранена</h3><div class="small">' + esc(res.where || name) + ' · ' + esc(sizeText(res.size)) + '</div><div class="small muted" style="margin-top:8px">Чтобы перенести данные на другое устройство, скопируйте этот файл на него (облако, USB, мессенджер) и в Настройках выберите «Восстановить из копии…».</div>');
     }

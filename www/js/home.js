@@ -37,6 +37,7 @@
     var out = view.querySelector('#hm-res'); if (!out) return;
     var q = ST.q.trim(); if (!q) { out.innerHTML = ''; return; }
     var hits = H.codes(q), h = RC.Exact.on() ? RC.Exact.note(q) : '';
+    h += RC.Overview ? RC.Overview.html(q) : '';
     h += '<div class="card"><b>⚠️ Коды ошибок: ' + hits.length + '</b>' + (hits.length ? hits.slice(0, 6).map(function (e) {
       return '<div class="item tap" data-hm="code" data-c="' + esc(e.code) + '"><div style="flex:1;min-width:0"><b>' + esc(e.code) + '</b> · ' + esc(e.ru || e.en) + '<div class="small muted">' + esc(e.k + (e.page ? ' · печатная стр. ' + e.page : '') + (e.tr ? ' · перевод' : '')) + '</div></div></div>';
     }).join('') + (hits.length > 6 ? '<div class="small muted">и ещё ' + (hits.length - 6) + ' — в «Кодах ошибок»</div>' : '') : '<div class="small muted">Нет в каталоге кодов.</div>') + '<div class="small muted" style="margin-top:4px">Совпадение кода в каталоге другой модели — подсказка, не подтверждение причины.</div></div>';
@@ -63,7 +64,7 @@
       (ml.length ? '<label class="f">Станок</label><select id="hm-m"><option value="">Все станки</option>' + ml.map(function (x) { return '<option value="' + esc(x.id) + '"' + (m && m.id === x.id ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>' : '') +
       '<form id="hm-f" class="row" style="margin-top:8px;gap:6px"><input id="hm-q" type="search" maxlength="200" placeholder="Код ошибки, обозначение или неисправность" value="' + esc(ST.q) + '" style="flex:1"><button class="pri">Найти</button></form>' +
       '<div class="small muted" style="margin-top:4px">Сразу по каталогу кодов, документам станка и случаям канала. Работает без интернета.</div></div>' +
-      '<div id="hm-res"></div>' +
+      '<div id="hm-res"></div>' + (RC.Backup && RC.Backup.card ? RC.Backup.card() : '') +
       '<div class="hm-grid">' + TOOLS.map(function (t) { return '<button data-go="' + t[0] + '"><span>' + t[1] + '</span>' + esc(t[2]) + '</button>'; }).join('') + '</div>' +
       '<div class="card" id="hm-recent"><b>🩺 Последние проверки</b><div class="small muted">Загрузка…</div></div>';
     var sm = view.querySelector('#hm-m'); if (sm) sm.onchange = function () { M.setActive(this.value || null); RC.go('home'); };

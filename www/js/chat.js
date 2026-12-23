@@ -599,8 +599,13 @@
   function allowedSet(m, docId) { var s = {}; ((m.sentBy && docId ? m.sentBy[docId] : m.sent) || []).forEach(function (p) { s[p] = 1; }); return s; }
 
   var TGREL = {}, BREL = {};
+  // 1.72.0: вопрос остался без ответа (приложение закрыли, ушёл в другое приложение ИИ) — кнопка «Спросить ещё раз»
+  function noAnswer(sc, i) {
+    var L = sc && sc.key ? S.msgs[sc.key] : null; if (!L || !L[i] || (busy && i === L.length - 1)) return false;
+    return !L[i + 1] || L[i + 1].role === 'user';
+  }
   function msgHtml(m, sc, idx) {
-    if (m.role === 'user') return '<div class="msg user" data-i="' + idx + '">' + (m.pics && RC.Attach ? RC.Attach.thumbs(m.pics) : '') + RC.esc(m.text) + '</div>';
+    if (m.role === 'user') return '<div class="msg user" data-i="' + idx + '">' + (m.pics && RC.Attach ? RC.Attach.thumbs(m.pics) : '') + RC.esc(m.text) + (noAnswer(sc, idx) ? '<div class="acts"><button data-a="reask">↻ Спросить ещё раз</button></div>' : '') + '</div>';
     if (m.error) {
       var h = '<div class="msg err" data-i="' + idx + '"><b>Ошибка.</b> ' + RC.esc(m.text) + '<div class="acts"><button data-a="retry">↻ Повторить</button>';
       if (m.kind === 'auth' || m.kind === 'model') h += '<button data-a="settings">Настройки</button>';
@@ -795,6 +800,7 @@
     else if (act === 'askai') { var qq = questionFor(sc.key, i); if (qq && !busy) send(sc, qq, { noQuick: true, again: true }); }
     else if (act === 'where') { if (m2.whereId) RC.Where.open(m2.whereId); }
     else if (act === 'bill') { var pv = RC.AI.PROVIDERS[m2.provider]; if (!pv || !RC.native.openUrl(pv.billUrl)) RC.toast('Не удалось открыть страницу', 3000); }
+    else if (act === 'reask') { if (busy) { RC.toast('Дождитесь ответа на текущий вопрос', 2500); return; } var ml = S.msgs[sc.key], qm = ml[i]; if (qm && qm.role === 'user' && qm.pics && qm.pics.length) { RC.chatDraft(qm.text); RC.toast('Текст вопроса вставлен. Фото к нему прикрепите заново: в беседе хранится только миниатюра', 4500); } else if (qm && qm.role === 'user') { ml.splice(i, 1); saveMsgs(sc.key); send(sc, qm.text); } }
     else if (act === 'retry') { var msgs = S.msgs[sc.key]; var q = null; for (var k = i - 1; k >= 0; k--) if (msgs[k].role === 'user') { q = msgs[k].text; msgs.splice(k, msgs.length - k); break; } if (q) { saveMsgs(sc.key); send(sc, q); } }
   }
 

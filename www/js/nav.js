@@ -26,7 +26,7 @@
     list.forEach(function (x) { x.el.style.display = p.indexOf(x.id) >= 0 ? '' : 'none'; x.el.style.order = p.indexOf(x.id); });
     more.style.order = 99;
     var c = !curIn && list.filter(function (x) { return x.id === cur; })[0];
-    more.innerHTML = c ? '<span>' + c.icon + '</span>' + RC.esc(c.name) + ' ▴' : '<span>☰</span>Ещё';
+    more.innerHTML = c ? '<span>' + c.icon + '</span><em>' + RC.esc(c.name) + '</em>' : '<span>☰</span>Ещё';
     more.classList.toggle('on', !!c);
     more.title = 'Все разделы';
   };

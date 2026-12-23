@@ -131,7 +131,7 @@
 
   /* ---- Словарь EN -> RU (русская подпись к оригинальным названиям разделов) ---- */
   var T = [
-    ['Emergency stop', 'Аварийный останов'], ['Programmed stop', 'Программируемый останов'],
+    ['Machinemovement', 'Движение станка'], ['Optical - Ethernet - CAN', 'Оптика — Ethernet — CAN'], ['Emergency stop', 'Аварийный останов'], ['Programmed stop', 'Программируемый останов'],
     ['Control main-motor', 'Управление главным двигателем'], ['Dynamic brake', 'Динамический тормоз'],
     ['Brake and handmotion', 'Тормоз и ручной ход'], ['Inching reverse', 'Толчок назад'], ['Inching forwards', 'Толчок вперёд'],
     ['Fast continu', 'Быстрый непрерывный ход'], ['pickfinding', 'поиск уточной нити'], ['Signalisation', 'Сигнализация'],
@@ -164,7 +164,7 @@
     ['Charging circuit', 'Цепь предзаряда'], ['Control', 'Управление'], ['Inputs', 'Входы'], ['Page list', 'Список страниц'],
     ['Page tree', 'Дерево страниц'], ['Device tree', 'Дерево устройств']
   ];
-  var TRE = T.map(function (p) { return [new RegExp(p[0].replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&'), 'ig'), p[1]]; });
+  var TRE = T.map(function (p) { return [new RegExp('\\b' + p[0].replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&') + 's?\\b', 'ig'), p[1]]; }); // 1.72.0: только целые слова
   RC.translateTitle = function (en) {
     if (!en || /[А-Яа-яЁё]/.test(en)) return '';
     var s = en, n = 0;

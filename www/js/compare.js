@@ -81,7 +81,7 @@
     var h = '<div class="row" style="margin-bottom:8px"><button id="k-back">← Поиск</button><span class="sp"></span></div>' +
       '<div class="card"><label class="small">А — прежняя ревизия</label><select id="k-a">' + opts(CP.a) + '</select>' +
       '<div class="row" style="margin:6px 0"><button id="k-sw">⇅ Поменять местами</button></div>' +
-      '<label class="small">Б — новая ревизия</label><select id="k-b">' + opts(CP.b) + '</select><div class="row" style="margin-top:4px">' + RC.DocAdd.gbtn('➕ Добавить документы (насовсем / временно)') + '</div>' +
+      '<label class="small">Б — новая ревизия</label><select id="k-b">' + opts(CP.b) + '</select><div class="row" style="margin-top:4px">' + RC.DocAdd.gbtn('➕ Добавить документы') + '</div>' +
       '<div class="seg" style="margin-top:8px"><button data-m="auto" class="' + (CP.mode === 'auto' ? 'on' : '') + '">Листы по печатному номеру</button><button data-m="page" class="' + (CP.mode === 'page' ? 'on' : '') + '">По номеру страницы</button></div>' +
       '<div class="row" style="margin-top:8px"><button class="pri" id="k-go"' + (CP.busy ? ' disabled' : '') + '>' + (CP.busy ? 'Сравниваю…' : 'Сравнить') + '</button></div></div>';
     var r = CP.res;

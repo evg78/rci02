@@ -12,7 +12,7 @@ let fails=0; const ok=(c,m)=>{ console.log((c?'  ok  ':'  FAIL ')+m); if(!c) fai
   const errs=[]; page.on('pageerror',e=>errs.push(e.message)); page.on('console',m=>{if(m.type()==='error'&&!/404|Failed to load resource/.test(m.text()))errs.push(m.text())});
   await page.goto(`http://127.0.0.1:${port}/`); await sleep(800);
   const tabs=await page.evaluate(()=>document.querySelectorAll('#tabs button[data-tab]').length);
-  ok(tabs===20,'1) 20 разделов (вкл. «📷 Распознать», «🧠 Изучение», «🌐 В сети», «📸 Фото»), «📣 Случаи» есть: '+tabs);
+  ok(tabs===23,'1) 23 раздела (вкл. «📷 Распознать», «🧠 Изучение», «🌐 В сети», «📸 Фото»), «📣 Случаи» есть: '+tabs);
   const fit=await page.evaluate(()=>[...document.querySelectorAll('#tabs button')].filter(b=>b.offsetParent).every(b=>b.scrollWidth<=b.clientWidth+1));
   ok(fit,'1) подписи вкладок помещаются при 360 px');
   await page.evaluate(()=>RC.go('tg')); await sleep(300);

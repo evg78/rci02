@@ -25,13 +25,17 @@
       '<div class="small muted" style="margin-top:6px">' + (RC.Exact.on() ? '🎯 Включено «Точное совпадение»: ищется введённое целиком, без расширений и ИИ.' : SS.mode === 'exact' ? 'Слова, обозначения, листы, номера страниц, коды ошибок; русские запросы расширяются английскими терминами схемы.' : 'Обычная речь: ИИ переводит запрос в ключевые слова документа (передаётся только текст запроса и оглавление), поиск выполняется локально.') + '</div>';
     if (docs.length > 1) {
       var nSel = docs.filter(function (d) { return SS.sel[d.id]; }).length;
-      h += '<div class="row" style="margin-top:8px;gap:6px;align-items:center"><b class="small" style="flex:1">Где искать: <span class="muted">' + nSel + ' из ' + docs.length + '</span></b><button class="small bmini" id="s-all"' + (nSel === docs.length ? ' disabled' : '') + '>☑ Выделить всё</button><button class="small bmini" id="s-none"' + (nSel <= 1 ? ' disabled' : '') + '>☐ Снять</button></div><div class="row wrap">' + docs.map(function (d) { return '<label class="chip' + (SS.sel[d.id] ? '' : ' warn') + '" style="cursor:pointer"><input type="checkbox" data-d="' + d.id + '"' + (SS.sel[d.id] ? ' checked' : '') + '> ' + esc(d.name) + '</label>'; }).join('') + '</div>';
+// 1.72.0: список документов свёрнут — при десятках файлов он занимал весь экран
+      var one = nSel === 1 ? docs.filter(function (d) { return SS.sel[d.id]; })[0].name : '';
+      h += '<details class="s-docs" id="s-docs"' + (SS.docsOpen ? ' open' : '') + '><summary><b class="small">Где искать: ' + (nSel === docs.length ? 'во всех документах (' + docs.length + ')' : nSel + ' из ' + docs.length) + '</b>' + (one ? '<span class="small muted"> · ' + esc(one) + '</span>' : '') + '</summary>' +
+        '<div class="row" style="margin:6px 0;gap:6px"><button class="small bmini" id="s-all"' + (nSel === docs.length ? ' disabled' : '') + '>☑ Выделить всё</button><button class="small bmini" id="s-none"' + (nSel <= 1 ? ' disabled' : '') + '>☐ Снять</button></div><div class="row wrap">' + docs.map(function (d) { return '<label class="chip' + (SS.sel[d.id] ? '' : ' warn') + '" style="cursor:pointer"><input type="checkbox" data-d="' + d.id + '"' + (SS.sel[d.id] ? ' checked' : '') + '> ' + esc(d.name) + '</label>'; }).join('') + '</div></details>';
     } else h += '<div class="small muted" style="margin-top:6px">Документ: ' + esc(docs[0].name) + '</div>';
-    h += '<div class="row" style="margin-top:6px">' + RC.DocAdd.btn('s-addd', '➕ Добавить документы (насовсем / временно)') + '</div>';
+    h += '<div class="row" style="margin-top:6px">' + RC.DocAdd.btn('s-addd', '➕ Добавить документы') + '</div>';
     h += '</div>';
     if (SS.ret && RC.getDoc(SS.ret.docId)) h += '<div class="row" style="margin-bottom:8px"><button id="s-ret">↩ Вернуться в «' + esc(RC.getDoc(SS.ret.docId).name) + '», стр. ' + SS.ret.page + '</button></div>';
-    h += '<div class="row wrap" style="margin-bottom:8px"><button id="s-cat">📚 Каталог компонентов</button><button id="s-trace">🧭 Трассировка</button><button id="s-diag">🩺 Журнал диагностики</button><button id="s-codes">🔢 Коды и разделы</button><button id="s-cmp">⇄ Сравнить ревизии</button><button id="s-cab">📷 Фото шкафа</button><button id="s-where">📍 Где что</button></div><div id="s-out"></div>';
+    h += '<div class="s-tools"><button id="s-cat">📚 Каталог компонентов</button><button id="s-trace">🧭 Трассировка</button><button id="s-diag">🩺 Журнал диагностики</button><button id="s-codes">🔢 Коды и разделы</button><button id="s-cmp">⇄ Сравнить ревизии</button><button id="s-cab">📷 Фото шкафа</button><button id="s-where">📍 Где что</button></div><div id="s-out"></div>';
     view.innerHTML = h;
+    var sdd = $('#s-docs', view); if (sdd) sdd.addEventListener('toggle', function () { SS.docsOpen = sdd.open; });
     RC.DocAdd.wire(view, 's-addd', { title: 'для поиска', onAdded: function (ds) { ds.forEach(function (d) { SS.sel[d.id] = true; }); RC.toast('Новые документы будут отмечены для поиска, когда обработаются', 3200); } });
     var spic = $('#s-pic', view); if (spic) spic.onclick = function () { RC.Attach.ocrInto($('#s-q', view), '', function () { $('#s-go', view).click(); }); };
     $('#s-trace', view).onclick = function () { var sel = selectedDocs()[0] || docs[0]; if (sel && RC.Trace.state.docId !== sel.id) { RC.Trace.state.docId = sel.id; RC.Trace.state.page = null; RC.Trace.state.trail = []; RC.Trace.state.res = null; } RC.go('trace'); };
@@ -110,7 +114,7 @@
   var navDev = [];
   function renderResults(R) {
     var out = $('#s-out'); if (!out) return;
-    var h = ''; navDev = [];
+    var h = RC.Overview && R.q ? RC.Overview.html(R.q) : ''; navDev = [];
     if (R.note) h += '<div class="warnbox" style="margin-bottom:8px">' + esc(R.note) + '</div>';
     if (R.missing && R.missing.length) h += '<div class="warnbox" style="margin-bottom:8px">Не проиндексированы (обработайте заново): ' + esc(R.missing.join(', ')) + '</div>';
     if (R.keywords && R.keywords.length) h += '<div class="small muted" style="margin-bottom:6px">Ключевые слова от ИИ: ' + esc(R.keywords.join(', ')) + '</div>';
@@ -143,14 +147,48 @@
       });
       h += '</div>';
     }
+    h += '<div id="s-other"></div>';
     if (RC.Atlas && SS.q) h += RC.Atlas.blockHtml(SS.q);
     if (RC.MapTab && SS.q) h += RC.MapTab.blockHtml(SS.q);
     if (RC.Base && SS.q) h += RC.Base.blockHtml(SS.q, { title: 'В вашей базе' });
     if (RC.TG && RC.TG.blockHtml && SS.q) h += RC.TG.blockHtml(SS.q, { title: 'Похожее было в канале' });
     if (RC.Photos && SS.q) h += RC.Photos.blockHtml(SS.q);
     out.innerHTML = h;
+    otherDocs(R);
     if (RC.Photos) RC.Photos.wire(out);
     if (R.cur) { var ce = out.querySelector('.res .item[data-d="' + R.cur.split(':')[0] + '"][data-p="' + R.cur.split(':')[1] + '"]'); if (ce) setTimeout(function () { try { ce.scrollIntoView({ block: 'center' }); } catch (e) { } }, 30); }
+  }
+
+  // 1.72.0: поиск идёт по отмеченным документам, а здесь — проверка остальных: раньше «Ничего не найдено» не говорило, что ответ есть в соседнем файле
+  function otherDocs(R) {
+    var rest = readyDocs().filter(function (d) { return !SS.sel[d.id]; }); if (!rest.length || !R.q) return;
+    function show() {
+      var box = $('#s-other'); if (!box || SS.last !== R) return;
+      var L = R.other || [], left = R.otherLeft || 0;
+      if (!L.length) { box.innerHTML = left ? '<div class="small muted" style="margin:6px 2px">Проверяю остальные документы… осталось ' + left + '</div>' : ''; return; }
+      box.innerHTML = '<div class="card bblk"><div class="row" style="align-items:center"><b style="flex:1">📚 Есть и в других документах: ' + L.length + (left ? ' <span class="small muted">(ещё проверяю ' + left + ')</span>' : '') + '</b>' + (L.length > 1 ? '<button class="small" data-oth="*">Искать во всех</button>' : '') + '</div>' +
+        L.slice(0, 12).map(function (x) { return '<div class="item tap" data-oth="' + esc(x.id) + '"><div style="flex:1;min-width:0"><div class="t">' + esc(x.name) + '</div><div class="small muted">страниц: ' + x.n + (x.n >= 30 ? '+' : '') + ' · лучшая — стр. ' + x.page + '</div></div><span>›</span></div>'; }).join('') + '</div>';
+      box.onclick = function (e) {
+        var t = e.target.closest('[data-oth]'); if (!t) return; e.stopPropagation();
+        var id = t.getAttribute('data-oth'); if (id === '*') L.forEach(function (x) { SS.sel[x.id] = true; }); else { SS.sel = {}; SS.sel[id] = true; }
+        SS.last = null; RC.go('search');
+      };
+    }
+    if (R.other) { show(); return; }
+    R.other = []; R.otherLeft = rest.length; show();
+    var i = 0;
+    (function next() {
+      if (SS.last !== R || i >= rest.length) return;
+      var d = rest[i++], had = !!S.searchers[d.id];
+      RC.getSearcher(d.id).then(function (Sx) {
+        if (!Sx) return;
+        var r = RC.Search.search(Sx, R.q, R.ex ? { limit: 200, exact: true } : { limit: 30 });
+        // только уверенные совпадения: найдено обозначение или слово запроса есть в тексте страницы
+        var ok = r.results.filter(function (x) { return (x.why && x.why.some(function (w) { return w !== 'номер страницы PDF'; })) || /qhit/.test(RC.Search.mark(esc(x.snippet), r.hlTerms || r.terms)); });
+        if (ok.length) { R.other.push({ id: d.id, name: d.name, n: ok.length, page: ok[0].page, s: ok[0].score || 0 }); R.other.sort(function (a, b) { return b.s - a.s; }); }
+        if (!had && S.searchers[d.id] && rest.length > 6) delete S.searchers[d.id]; // не держим в памяти индексы всех файлов
+      }).catch(function () { }).then(function () { R.otherLeft = rest.length - i; show(); setTimeout(next, 0); });
+    })();
   }
 
   // 1.61.0: просмотренные ответы помечаются, список прокручивается к текущему (виден после закрытия просмотрщика)
@@ -202,7 +240,7 @@
     if (!docs.length) return needDocs(view, '🔖', 'Закладки строятся по оглавлению PDF после индексации.');
     if (!BS.docId || !docs.some(function (d) { return d.id === BS.docId; })) BS.docId = (RC.activeDoc() && RC.activeDoc().status === 'ready' ? RC.activeDoc() : docs[0]).id;
     var doc = RC.getDoc(BS.docId);
-    view.innerHTML = '<select id="b-doc">' + docs.map(function (d) { return '<option value="' + d.id + '"' + (d.id === BS.docId ? ' selected' : '') + '>' + esc(d.name) + '</option>'; }).join('') + '</select><div class="row" style="margin-top:4px">' + RC.DocAdd.gbtn('➕ Добавить документы (насовсем / временно)') + '</div>' +
+    view.innerHTML = '<select id="b-doc">' + docs.map(function (d) { return '<option value="' + d.id + '"' + (d.id === BS.docId ? ' selected' : '') + '>' + esc(d.name) + '</option>'; }).join('') + '</select><div class="row" style="margin-top:4px">' + RC.DocAdd.gbtn('➕ Добавить документы') + '</div>' +
       '<div class="seg" style="margin:8px 0"><button data-m="toc" class="' + (BS.mode === 'toc' ? 'on' : '') + '">Оглавление PDF</button><button data-m="user" class="' + (BS.mode === 'user' ? 'on' : '') + '">Мои закладки</button></div><div id="b-body"></div>';
     $('#b-doc', view).onchange = function () { BS.docId = this.value; RC.go('bm'); };
     [].forEach.call(view.querySelectorAll('.seg button'), function (b) { b.onclick = function () { BS.mode = b.getAttribute('data-m'); RC.go('bm'); }; });
@@ -348,7 +386,7 @@
     if (!SETOPEN) { SETOPEN = (S.settings.setOpen && typeof S.settings.setOpen === 'object') ? S.settings.setOpen : {}; }
     var cards = [].filter.call(view.children, function (c) { return c.classList.contains('card'); });
     var bar = document.createElement('div'); bar.className = 'setbar';
-    bar.innerHTML = '<input type="search" id="set-q" placeholder="🔎 Найти настройку: ключ, тема, база, фон…"><button class="small" id="set-all">▾ Все</button><button class="small" id="set-none">▴</button>';
+    bar.innerHTML = '<div class="row setq"><input type="search" id="set-q" placeholder="🔎 Найти настройку: ключ, тема…"></div><button class="small" id="set-all">▾ Раскрыть все</button><button class="small" id="set-none">▴ Свернуть</button>';
     view.insertBefore(bar, view.firstChild);
     var groups = cards.map(function (c, i) {
       var h3 = c.querySelector('h3'), title = h3 ? h3.textContent.trim() : 'Раздел ' + (i + 1), key = title.replace(/[^A-Za-zА-Яа-яЁё0-9]+/g, '').slice(0, 30);
@@ -485,7 +523,9 @@
 
     h += '<div class="card"><h3 style="margin-top:0">💾 Резервная копия и перенос данных</h3>' +
       '<div class="small muted">Все данные программы — документы (PDF и изображения), индексы поиска, беседы, избранное, закладки и настройки — можно сохранить в один файл (ZIP) и восстановить на этом или другом устройстве. Так работает перенос «устройство 1 ⇄ устройство 2» и защита от сбоев. API-ключи в копию по умолчанию не попадают: их можно добавить отдельным разделом, зашифрованным вашим паролем.</div>' +
-      '<div class="row wrap" style="margin-top:10px"><button class="pri" id="bk-exp">⬆ Создать копию…</button><button id="bk-imp">⬇ Восстановить из копии…</button></div></div>';
+      '<div class="row wrap" style="margin-top:10px"><button class="pri" id="bk-exp">⬆ Создать копию…</button><button id="bk-imp">⬇ Восстановить из копии…</button></div>' +
+      '<div class="small" style="margin-top:10px">Последняя копия: <b>' + esc(RC.Backup.lastText()) + '</b></div>' +
+      '<label class="row" style="margin-top:6px"><input type="checkbox" id="bk-auto"' + (st.bkAuto ? ' checked' : '') + '> <span>Делать копию самой раз в неделю — в «Документы/RCi02» (беседы, база, журналы, заметки, закладки и настройки; без PDF и без ключей API, файл не зашифрован)</span></label></div>';
     h += '<div class="card"><h3 style="margin-top:0">Приватность и данные</h3><div class="small">Документы, индексы, история и избранное хранятся только на этом устройстве. Провайдеру ИИ уходят: текст вопроса, текст отобранных страниц (и их изображения, если включено), предыдущие реплики диалога; для выбора страниц — оглавление. Весь PDF не отправляется.</div>' +
       '<label class="row" style="margin-top:8px"><input type="checkbox" id="o-consent"' + (RC.hasConsent(prov) ? ' checked' : '') + '> <span>Я согласен на передачу этих данных провайдеру «' + esc(provName(prov)) + '» (согласие запоминается для каждого провайдера отдельно)</span></label>' +
       '<div class="row wrap" style="margin-top:10px"><button id="x-chats">Удалить историю чатов</button><button id="x-idx">Удалить индексы</button><button class="danger" id="x-all">Удалить все данные</button></div></div>';
@@ -504,6 +544,7 @@
       '<label class="row" style="margin-top:10px"><input type="checkbox" id="t-ver"' + (st.verifyOn !== false ? ' checked' : '') + '> <span><b>Проверка обозначений в ответе ИИ.</b> После ответа приложение само сверяет названные в нём обозначения (K36, X100F…) с текстом страниц, на которые сослался ИИ, и показывает, что подтвердилось, а что нет. Выполняется на устройстве, без ИИ; проверяет присутствие обозначения, а не смысл.</span></label></div>';
     h += '<div class="card"><h3 style="margin-top:0">Справка</h3><div class="row wrap"><button id="h-conn">Подключение ИИ</button><button id="h-docs">Документы</button><button id="h-use">Как пользоваться</button><button id="h-safe">Безопасность</button><button id="h-lim">Ограничения</button></div><div class="small muted" style="margin-top:8px">Версия оболочки: ' + esc(RC.native.version()) + '</div></div>';
     view.innerHTML = h;
+    var bka = view.querySelector('#bk-auto'); if (bka) bka.onchange = function () { RC.Backup.setAuto(this.checked); };
     groupSettings(view);
     (function () {
       var re = function () { RC.go('set', true); };
@@ -754,7 +795,7 @@
       var keys = cat.keys.filter(function (k) { return (!CS.grp || (/^[^\d]*/.exec(k) || [''])[0] === CS.grp) && (!q || (RC.Exact.on() ? RC.Exact.test(k, q) || RC.Exact.test(k, RC.Notation.norm(q)) || RC.Exact.test(cat.map[k].raw || '', q) : k.toLowerCase().indexOf(RC.Notation.norm(q).toLowerCase()) >= 0 || (cat.map[k].raw || '').toLowerCase().indexOf(q) >= 0)); });
       var groups = Object.keys(cat.groups).sort(function (a, b) { return cat.groups[b] - cat.groups[a]; }).slice(0, 16);
       var h = '<div class="row" style="margin-bottom:8px"><button id="c-back">← Поиск</button><span class="sp"></span><button id="c-props">Свойства документа</button></div>' +
-        '<div class="card">' + (docs.length > 1 ? '<select id="c-doc">' + docs.map(function (d) { return '<option value="' + d.id + '"' + (d.id === doc.id ? ' selected' : '') + '>' + esc(d.name) + '</option>'; }).join('') + '</select><div class="row" style="margin-top:4px">' + RC.DocAdd.gbtn('➕ Добавить документы (насовсем / временно)') + '</div>' : '<b>' + esc(doc.name) + '</b>') +
+        '<div class="card">' + (docs.length > 1 ? '<select id="c-doc">' + docs.map(function (d) { return '<option value="' + d.id + '"' + (d.id === doc.id ? ' selected' : '') + '>' + esc(d.name) + '</option>'; }).join('') + '</select><div class="row" style="margin-top:4px">' + RC.DocAdd.gbtn('➕ Добавить документы') + '</div>' : '<b>' + esc(doc.name) + '</b>') +
         '<div class="small muted" style="margin-top:4px">Нотация: <b>' + esc(nt.name) + '</b> · найдено обозначений: <b>' + cat.keys.length + '</b>' + (keys.length !== cat.keys.length ? ' · показано по фильтру: ' + keys.length : '') + '</div>' +
         (nt.bad ? '<div class="warnbox" style="margin-top:6px">Свой шаблон не принят: ' + esc(nt.bad) + '</div>' : '') +
         '<div class="row" style="margin-top:8px"><input type="search" id="c-q" placeholder="Фильтр: K3, X10, MW…" value="' + esc(CS.q) + '" style="flex:1"></div>' +

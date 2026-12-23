@@ -87,7 +87,7 @@
       if (!Sx) { view.innerHTML = '<div class="warnbox">Документ не проиндексирован.</div>'; return; }
       var r = C.search(Sx, CS.q, RC.Exact.on() && !!String(CS.q || '').trim()), docP = RC.Profiles.of(doc);
       var h = '<div class="row" style="margin-bottom:8px"><button id="k-back">← Поиск</button><span class="sp"></span></div><div class="card">' +
-        (docs.length > 1 ? '<select id="k-doc">' + docs.map(function (d) { return '<option value="' + d.id + '"' + (d.id === doc.id ? ' selected' : '') + '>' + esc(d.name) + '</option>'; }).join('') + '</select><div class="row" style="margin-top:4px">' + RC.DocAdd.gbtn('➕ Добавить документы (насовсем / временно)') + '</div>' : '<b>' + esc(doc.name) + '</b>') +
+        (docs.length > 1 ? '<select id="k-doc">' + docs.map(function (d) { return '<option value="' + d.id + '"' + (d.id === doc.id ? ' selected' : '') + '>' + esc(d.name) + '</option>'; }).join('') + '</select><div class="row" style="margin-top:4px">' + RC.DocAdd.gbtn('➕ Добавить документы') + '</div>' : '<b>' + esc(doc.name) + '</b>') +
         '<div class="small muted" style="margin-top:4px">Страниц, похожих на таблицы кодов: <b>' + r.tables + '</b> · тип документа: ' + esc(RC.Profiles.TYPES[docP.type] || docP.type) + '</div>' +
         '<div class="row" style="margin-top:8px"><input type="search" id="k-q" placeholder="Код ошибки (214, E214) или слова: датчик утка, раздел" value="' + esc(CS.q) + '" style="flex:1"><button class="pri" id="k-go">Найти</button></div></div>';
       if (!r.tables) h += '<div class="warnbox">В этом документе не найдено страниц, похожих на таблицы кодов (строки вида «214 | описание»). Поиск по разделам и тексту работает.</div>';

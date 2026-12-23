@@ -193,6 +193,7 @@
   var ES = E.state = { docId: null, q: '', open: {}, more: 60, src: '' };
   function pagesText(e) { return e.pageEnd && e.pageEnd !== e.page ? 'стр. ' + e.page + '–' + e.pageEnd : 'стр. ' + e.page; }
 
+  var STOP = {};
   RC.tabs.errs = function (view) {
     var docs = S.docs.filter(function (d) { return d.status === 'ready' && d.kind !== 'image'; });
     if (RC.ErrorsBuiltin && (ES.src === 'builtin' || (!docs.length && ES.src !== 'doc'))) { RC.ErrorsBuiltin.draw(view, docs.length > 0); return; }
@@ -200,22 +201,26 @@
     var doc = RC.getDoc(ES.docId); if (!doc || doc.status !== 'ready') { doc = null; }
     view.innerHTML = '<div class="status">Ищу список кодов…</div>';
     var pick = doc ? Promise.resolve(doc) : Promise.all(docs.map(function (d) { return RC.getSearcher(d.id).then(function (Sx) { return Sx ? E.get(Sx, d.id).then(function (r) { return r.mode === 'list' ? r.ents.length : 0; }) : 0; }); })).then(function (cnt) {
-      var bi = 0; cnt.forEach(function (c, i) { if (c > cnt[bi]) bi = i; }); return docs[bi];
+      var bi = 0; cnt.forEach(function (c, i) { if (c > cnt[bi]) bi = i; });
+      // 1.72.0: ни в одном документе нет списка кодов (только схемы) — открываем встроенный каталог, а не случайные строки таблиц
+      if (!cnt[bi] && RC.ErrorsBuiltin && ES.src !== 'doc') return null;
+      return docs[bi];
     });
     pick.then(function (d) {
+      if (!d) { if (S.tab === 'errs') RC.ErrorsBuiltin.draw(view, true); throw STOP; }
       doc = d; ES.docId = d.id;
       return RC.getSearcher(d.id);
     }).then(function (Sx) {
       if (S.tab !== 'errs') return;
       if (!Sx) { view.innerHTML = '<div class="warnbox">Документ не проиндексирован.</div>'; return; }
       return E.get(Sx, doc.id).then(function (R) { if (S.tab === 'errs') draw(view, doc, docs, Sx, R); });
-    });
+    }).catch(function (e) { if (e !== STOP) throw e; });
   };
 
   function draw(view, doc, docs, Sx, R) {
     var exq = RC.Exact.on() && !!String(ES.q || '').trim(), res = ES.q ? E.search(R.ents, ES.q, exq) : R.ents.map(function (e) { return { e: e, score: 0, kind: '' }; });
     var h = '<div class="card">' +
-      (docs.length > 1 ? '<select id="e-doc">' + docs.map(function (d) { return '<option value="' + d.id + '"' + (d.id === doc.id ? ' selected' : '') + '>' + esc(d.name) + '</option>'; }).join('') + '</select><div class="row" style="margin-top:4px">' + RC.DocAdd.gbtn('➕ Добавить документы (насовсем / временно)') + '</div>' : '<b>' + esc(doc.name) + '</b>') +
+      (docs.length > 1 ? '<select id="e-doc">' + docs.map(function (d) { return '<option value="' + d.id + '"' + (d.id === doc.id ? ' selected' : '') + '>' + esc(d.name) + '</option>'; }).join('') + '</select><div class="row" style="margin-top:4px">' + RC.DocAdd.gbtn('➕ Добавить документы') + '</div>' : '<b>' + esc(doc.name) + '</b>') +
       '<div class="small muted" style="margin-top:4px">' + (R.mode === 'list' ? 'Найдено записей: <b>' + R.ents.length + '</b> · стр. ' + R.from + '–' + R.to + (R.manual ? ' (диапазон задан вручную)' : ' (определено автоматически)') :
         R.mode === 'table' ? 'Списка записей нет, взяты строки таблиц «код | описание»: <b>' + R.ents.length + '</b>' : 'Список кодов в документе не найден') + '</div>' +
       '<div class="row" style="margin-top:8px"><input type="search" id="e-q" placeholder="Номер (214), слова (датчик утка) или «точная фраза»" value="' + esc(ES.q) + '" style="flex:1">' + (RC.Attach ? RC.Attach.btn('e-pic') : '') + '<button class="pri" id="e-go">Найти</button></div>' +

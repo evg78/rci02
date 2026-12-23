@@ -20,6 +20,7 @@
       if (S.settings.homeStart && RC.tabs.home) tab = 'home'; // 1.66.0: «Главная» при запуске — по желанию
       RC.go(tab);
       if (RC.folders().some(function (f) { return f.auto; })) RC.syncAll(false);
+      if (RC.Backup && RC.Backup.auto) setTimeout(function () { RC.Backup.auto(); }, 20000); // 1.72.0: еженедельная копия
       if (RC.onShared) setTimeout(RC.onShared, 400); // приложение запущено через «Отправить»/меню выделения
     }).catch(function (e) {
       $('#view').innerHTML = '<div class="warnbox">Ошибка запуска: ' + RC.esc(e && e.message || e) + '</div>';

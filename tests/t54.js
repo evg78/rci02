@@ -15,7 +15,7 @@ let fails=0; const ok=(c,m)=>{ console.log((c?'  ok  ':'  FAIL ')+m); if(!c) fai
   ok(r.vis.length===6&&/Ещё/.test(r.vis[5])&&r.fit,'1) в меню 5 разделов + «☰ Ещё», подписи помещаются: '+r.vis.join(' | '));
   await page.click('#tab-more'); await sleep(200);
   r=await page.evaluate(()=>document.querySelectorAll('.navtile').length);
-  ok(r===20,'2) «Ещё» показывает все 20 разделов плиткой');
+  ok(r===23,'2) «Ещё» показывает все 23 раздела плиткой');
   await page.click('.navtile[data-nt=mach]'); await sleep(300);
   r=await page.evaluate(()=>({tab:RC.S.tab,more:document.getElementById('tab-more').textContent,on:document.getElementById('tab-more').classList.contains('on')}));
   ok(r.tab==='mach'&&/Станок/.test(r.more)&&r.on,'3) раздел не из меню открыт, кнопка «Ещё» показывает его: '+r.more);

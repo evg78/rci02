@@ -8,7 +8,7 @@
   var MODEL = 'rci02';
   function D() { return (RC.ATLAS || {})[MODEL] || { parts: [], cats: {}, sheets: {}, photos: [] }; }
   function esc(s) { return RC.esc ? RC.esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  var ST = { sel: null, cat: 'all', q: '', labels: false, isolate: false, vis: {}, creel: true, auto: false, az: 0.85, el: 0.38, dist: 27, target: [0, 2.2, -1.4], ortho: false, photo: null };
+  var ST = { sel: null, cat: 'all', q: '', labels: false, isolate: false, vis: {}, creel: true, auto: false, az: 0.85, el: 0.38, dist: 0, target: [0, 1.2, -1.4], ortho: false, photo: null };
   var PARTS = null, BYID = {}, NUM = {}, BYNUM = {};
   function init() {
     if (PARTS) return;
@@ -267,7 +267,10 @@
     gl.bindRenderbuffer(gl.RENDERBUFFER, depth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
+  // 1.72.0: станок целиком помещается и на узком экране телефона, и на планшете / в альбомном положении
+  function fitDist() { var a = cv && cv.clientHeight ? cv.clientWidth / cv.clientHeight : 0.7; return Math.max(15.5, Math.min(34, 19.5 / a)); }
   function camera() {
+    if (!ST.dist) ST.dist = fitDist();
     var e = add(ST.target, [ST.dist * Math.cos(ST.el) * Math.sin(ST.az), ST.dist * Math.sin(ST.el), ST.dist * Math.cos(ST.el) * Math.cos(ST.az)]);
     var asp = cv.width / cv.height, pr = ST.ortho ? orth(ST.dist * 0.34 * asp, ST.dist * 0.34, 0.1, 120) : persp(0.75, asp, 0.2, 120);
     VP = mmul(pr, lookAt(e, ST.target, [0, 1, 0]));
@@ -286,6 +289,15 @@
       gl.uniform3f(loc.id, (+k) / 255, 0, 0); gl.uniform1f(loc.sel, BYNUM[+k] && BYNUM[+k].id === ST.sel ? 1 : 0); gl.uniform1f(loc.dim, dimmed(k) ? 1 : 0);
       gl.drawArrays(gl.TRIANGLES, 0, m.count);
     });
+    // 1.72.0: «рентген» — выбранный узел просвечивает сквозь детали, которые его закрывают (кожухи, полотно, рама)
+    var sk = !pick && ST.sel && BYID[ST.sel] && BYID[ST.sel].num, sm = sk && BUF[sk];
+    if (sm && visible(sk)) {
+      gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 0.55); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); gl.depthFunc(gl.GREATER); gl.depthMask(false);
+      gl.bindBuffer(gl.ARRAY_BUFFER, sm.b);
+      [[loc.p, 0], [loc.n, 12], [loc.c, 24]].forEach(function (a) { gl.vertexAttribPointer(a[0], 3, gl.FLOAT, false, 36, a[1]); });
+      gl.uniform1f(loc.sel, 1); gl.uniform1f(loc.dim, 0); gl.drawArrays(gl.TRIANGLES, 0, sm.count);
+      gl.disable(gl.BLEND); gl.depthFunc(gl.LESS); gl.depthMask(true);
+    }
     if (!pick) hud();
   }
   function draw2d(pick) {
@@ -364,10 +376,13 @@
   /* ---------- поиск по атласу ---------- */
   function low(s) { return String(s || '').toLowerCase().replace(/ё/g, 'е'); }
   function hay(p) { return p._h || (p._h = low([p.n, p.t, p.d, (p.z || []).join(' '), D().cats[p.c] ? D().cats[p.c][0] : ''].join(' '))); }
+  var STOPW = /^(не|ни|на|по|из|за|до|от|во|со|об|и|или|где|как|что|это|для|при|нет|есть|почему|когда|какой|какая|какие|находится|стоит|работает|включается|выключается|включить|станок|станка|станке|станок[а-я]*|ошибка|ошибки|проблема|горит|пишет)$/;
   A.find = function (q, max, min) {
     init(); q = low(q).trim(); if (!q) return [];
     var ex = RC.Exact && RC.Exact.on && RC.Exact.on();
     var words = q.split(/[\s,;]+/).filter(function (w) { return w.length >= 2 || /^\d$/.test(w); }); if (!words.length || words.every(function (w) { return /^\d$/.test(w); })) return [];
+    // 1.72.0: служебные слова («не», «на», «включается»…) не считаются совпадением; короткие буквенные — только целым словом
+    if (!ex) { words = words.filter(function (w) { return !STOPW.test(w); }); if (!words.length) return []; }
     var out = [];
     PARTS.forEach(function (p) {
       var h = hay(p), nm = low(p.n + ' ' + p.t), zs = (p.z || []).map(low), sc = 0, all = true;
@@ -376,7 +391,7 @@
         var wz = w.replace(/^[+\-=]+/, '');
         if (/^\d$/.test(w)) { if (new RegExp('(^|\\D)' + w + '(\\D|$)').test(low(p.n))) sc += 6; else all = false; }
         else if (zs.indexOf(wz) >= 0) sc += 12;
-        else if (nm.indexOf(w) >= 0) sc += 5;
+        else if (w.length < 3 ? new RegExp('(^|[^a-zа-я0-9])' + w.replace(/[^a-zа-я0-9]/g, '') + '([^a-zа-я0-9]|$)').test(nm) : nm.indexOf(w) >= 0) sc += 5;
         else if (w.length >= 4 && nm.indexOf(w.slice(0, Math.max(4, w.length - 2))) >= 0) sc += 3;
         else if (h.indexOf(w) >= 0) sc += 1;
         else all = false;
@@ -452,15 +467,15 @@
     [].forEach.call(el.querySelectorAll('[data-ati]'), function (b) { b.onclick = function () { select(b.getAttribute('data-ati')); focusSel(); var c = document.getElementById('at-stage'); if (c && c.scrollIntoView) try { c.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) { } }; });
   }
   var VIEWS = { iso: [0.85, 0.36], front: [0, 0.14], rear: [Math.PI, 0.18], left: [-Math.PI / 2, 0.18], right: [Math.PI / 2, 0.18], top: [0.0001, 1.56] };
-  function setView(k) { var v = VIEWS[k]; ST.az = v[0]; ST.el = v[1]; ST.target = [0, 2.2, -1.4]; ST.dist = 27; ST.auto = false; req(); }
+  function setView(k) { var v = VIEWS[k]; ST.az = v[0]; ST.el = v[1]; ST.target = [0, 1.2, -1.4]; ST.dist = fitDist(); ST.auto = false; req(); }
 
   RC.tabs = RC.tabs || {};
   RC.tabs.atlas = function (view) {
     init();
     var cats = D().cats;
     var h = '<div class="card" style="padding:8px 10px"><div class="row wrap" style="align-items:center;gap:6px"><b style="flex:1">🧊 ' + esc(D().title) + ' — 3D-атлас, обзор 360°</b><span class="small muted">' + PARTS.length + ' узлов</span></div>' +
-      '<div class="small muted" style="margin-top:4px">Описания и обозначения — только из документов: руководство RCi (механика) 0000043700, электросхема RCi02 97-451736, схема жаккарда MJCxx-530. Геометрия модели — упрощённая компоновка по листу =01+MV/3 (вид сверху) и фото станков; размеры не масштабные.</div></div>' +
-      '<div class="at-view card" style="padding:0;overflow:hidden"><div class="row wrap at-bar" style="gap:4px;padding:6px">' +
+      '<details class="small muted"><summary>Откуда данные и насколько точна модель</summary>Описания и обозначения — только из документов: руководство RCi (механика) 0000043700, электросхема RCi02 97-451736, схема жаккарда MJCxx-530. Геометрия модели — упрощённая компоновка по листу =01+MV/3 (вид сверху) и фото станков; размеры не масштабные.</details></div>' +
+      '<div class="at-view card" style="padding:0;overflow:hidden"><div class="at-bar at-views">' +
       '<button data-atv="iso" class="small">3/4</button><button data-atv="front" class="small">Со стороны ткача</button><button data-atv="rear" class="small">Сзади</button><button data-atv="left" class="small">Слева</button><button data-atv="right" class="small">Справа</button><button data-atv="top" class="small">Сверху</button>' +
       '<button id="at-spin" class="small">⟳ Вращать</button></div>' +
       '<div class="at-stage" id="at-stage"><canvas id="at-cv" aria-label="3D-модель станка RCi02: проведите пальцем для поворота, нажмите на узел"></canvas><div id="at-marks"></div>' +

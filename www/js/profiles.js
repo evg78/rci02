@@ -75,7 +75,15 @@
   function all() { return BUILTIN.concat(userList()); }
   function get(id) { var r = null; all().forEach(function (p) { if (p.id === id) r = p; }); return r; }
   function defaultProfile() { return get(RC.S && RC.S.settings.defaultProfile) || BUILTIN[0]; }
-  function of(doc) { return (doc && get(doc.profile)) || defaultProfile(); }
+  // 1.72.0: пока профиль не выбран вручную — тип документа по имени файла (раньше любое руководство или каталог подавались ИИ как «электросхема RCi02»)
+  function guess(doc) {
+    var n = String(doc && doc.name || '').toLowerCase().replace(/ё/g, 'е'); if (!n) return '';
+    if (/(каталог|перечень)[^.]*(запчаст|деталей)|spare.?parts?|parts.?(list|catalog)/.test(n)) return 'parts';
+    if (/руковод|инструкци|эксплуатац|обслуживани|manual|handbook|operator|user.?guide|maintenance/.test(n)) return 'manual';
+    if (/схем|schem|wiring|circuit|eplan|97-?4\d{5}/.test(n)) return /rci.?0?2|451736/.test(n) ? 'rci02' : /rce|crx|crp|crt|mjc|97-?\d{6}/.test(n) ? 'eplan' : '';
+    return '';
+  }
+  function of(doc) { return (doc && (get(doc.profile) || get(guess(doc)))) || defaultProfile(); }
 
   // системная инструкция по профилю (без правил нескольких документов)
   function build(p) {

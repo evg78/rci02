@@ -394,6 +394,7 @@
     var act = RC.activeDoc();
     var html = '<div class="row" style="margin-bottom:10px"><button class="pri" id="d-add">＋ Добавить файлы</button><span class="sp"></span><button id="d-help">Справка</button></div>';
     // карточка папки-источника
+    html += RC.Backup && RC.Backup.card ? RC.Backup.card() : '';
     html += RC.Machines.bar();
     var FL = RC.folders();
     html += '<div class="card fcard"><div class="row"><b>📁 Папки на устройстве</b>' + (FL.length ? ' <span class="chip">' + FL.length + '</span>' : '') + '<span class="sp"></span>' + (S.syncing ? '<span class="chip warn">проверка…</span>' : '') + '</div>';
